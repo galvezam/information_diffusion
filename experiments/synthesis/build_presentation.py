@@ -34,6 +34,12 @@ wave = pd.read_csv(BytesIO(kit.read('metrics.csv')))
 curves = pd.read_csv(BytesIO(kit.read('curves.csv')))
 selected = pd.read_csv(BytesIO(kit.read('selected.csv')))
 manifest = json.loads(kit.read('manifest.json'))
+replay = json.loads(re.search(
+    r'<script id="wave-replay-data" type="application/json">(.*?)</script>', source, re.S)[1])
+full_observed = np.asarray(replay['observed'])
+np.testing.assert_equal(len(full_observed), manifest['config']['end'] + 1)
+for origin, series in curves[curves.model == 'Momentum GNN'].groupby('origin'):
+    np.testing.assert_array_equal(series.observed, full_observed[series.hour.to_numpy(dtype=int)])
 
 # Fail before publishing a comparison with stale model code or inconsistent scores.
 for name in ('diffusion/data.py', 'experiments/gnn/momentum.py', 'experiments/gnn/wave.py',
@@ -95,6 +101,33 @@ def save(fig, slug, caption, rect=None):
     fig.savefig(OUT / f'{slug}.png', dpi=200, facecolor='white')
     plt.close(fig)
     captions[slug] = caption
+
+# Full event context uses observations from this same report, with separate
+# forecast segments rather than stitching independently initialized runs.
+fig, ax = plt.subplots(figsize=(13, 6))
+ax.plot(np.arange(len(full_observed)), full_observed, color=colors['Observed'],
+        lw=3, label='Observed · full week', zorder=5)
+origin_colors = ('#008c7e', '#c68c31', '#8663a9', '#377dab')
+for origin, color in zip(manifest['config']['origins'], origin_colors):
+    series = curves[(curves.origin == origin) & (curves.model == 'Momentum GNN')].sort_values('hour')
+    ax.plot(series.hour, series['mean'], color=color, lw=2.3, ls='--',
+            label=f'Momentum GNN · {origin}h origin')
+    ax.fill_between(series.hour, series.p10, series.p90, color=color, alpha=.10)
+    ax.scatter([origin], [full_observed[origin]], color=color, s=65,
+               edgecolor='white', zorder=6)
+    ax.axvline(origin, color=color, lw=.8, ls=':', alpha=.5)
+ax.set(title='Full-week adoption · separate 24-hour Momentum GNN forecasts',
+       xlabel='Hour since July 1, 2012 (UTC)',
+       ylabel='Cumulative first-time retweeters (users)',
+       xlim=(0, manifest['config']['end']), ylim=(0, None), xticks=np.arange(0, 169, 24))
+ax.legend(loc='upper left', fontsize=10)
+save(fig, '10_full_week_overview',
+     'Observed adoption across the full 168-hour week in the same 5,000-user sample. '
+     'Each dashed Momentum GNN segment is a separately fitted 24-hour forecast, '
+     'initialized at its colored dot from observed history at 72, 84, 96, or 108 hours. '
+     'Lines are 50-draw means; shading is the 10th–90th simulation percentile. '
+     'These segments overlap and are not stitched into a continuous forecast. '
+     'There are no saved forecasts before hour 72 or after hour 132.')
 
 # The heuristic onboarding retains its clearly separate historical experiment.
 h = pd.read_csv(ROOT / 'experiments/heuristic/benchmark/curves.csv')
@@ -205,10 +238,13 @@ table = wave.query('horizon == 12').pivot(index='model',columns='origin',values=
 table.columns = [f'{n}h origin' for n in table.columns]
 page('synthesis.html', '03 / Synthesis: current Momentum GNN forecasts', '''
 <p class="lead">This comparison uses the current Momentum GNN throughout. Recent activity helps some short forecasts, but these results do not establish a consistent benefit from graph features.</p>
-<h2>1. Compare the same forecast task</h2><p>All five models start from observed history at hours 72, 84, 96, or 108 and predict the next 12 hours autonomously. Each origin is a separate fit using pre-origin data. The earlier hour-24 GNN benchmark is not used in these plots.</p>
+<h2>1. The full event at a glance</h2><p>The solid curve shows the entire observed week. Each dashed curve shows what the current Momentum GNN predicted for the next 24 hours from a different starting point. Colored dots mark where forecasts begin; each starts from the actual observed total at that hour.</p>
+''' + figure('10_full_week_overview') + '''
+<p>This is a full-week view of the event with short forecast windows, not a single week-long forecast. The pre-surge forecast misses the burst; the forecast starting at hour 84 carries the burst forward too strongly. Later forecasts begin with more observed history.</p>
+<h2>2. Compare the same forecast task</h2><p>All five models start from observed history at hours 72, 84, 96, or 108 and predict the next 12 hours autonomously. Each origin is a separate fit using pre-origin data. The earlier hour-24 GNN benchmark is not used in these plots.</p>
 ''' + figure('08_matched_forecasts') + '''
 <p>These compare complete pipelines, not architecture alone. The neural models permit adoption without active neighbors; IC/LT require exposure. IC restarts every observed adopter with a fresh transmission attempt at each origin. This restart assumption can create a large initial jump. IC/LT fit the preceding 24-hour curve; neural checkpoints use pre-origin next-hour prediction loss.</p>
-<h2>2. Errors depend on origin and horizon</h2><p>Cumulative RMSE in users over the next 12 hours; lower is better.</p>
+<h2>3. Errors depend on origin and horizon</h2><p>Cumulative RMSE in users over the next 12 hours; lower is better.</p>
 ''' + table.to_html(float_format=lambda n: f'{n:,.1f}', border=0) + '''
 <p><small>Source: <a href="presentation-assets/wave_metrics.csv">metrics embedded in the saved GNN report</a>. These short-horizon errors are not comparable to the historical hour-24 continuation scores.</small></p>
 ''' + figure('09_matched_errors') + figure('04_all_models_and_horizons') + '''

@@ -16,6 +16,9 @@ Retrospective representation demo: both learned models fit all user-hours from 2
 06_network_storyboard.png
 Observed network storyboard with fixed positions. Teal means the user has already made a first RT; gray means not yet. Only 160 topology-selected users and at most 450 undirected display edges are drawn. Training uses the complete directed 5,000-user induced graph. Edges do not identify causal retweet transmissions.
 
+10_full_week_overview.png
+Observed adoption across the full 168-hour week in the same 5,000-user sample. Each dashed Momentum GNN segment is a separately fitted 24-hour forecast, initialized at its colored dot from observed history at 72, 84, 96, or 108 hours. Lines are 50-draw means; shading is the 10th–90th simulation percentile. These segments overlap and are not stitched into a continuous forecast. There are no saved forecasts before hour 72 or after hour 132.
+
 07_heuristic_continuation.png
 Historical IC/LT benchmark only. Fit boundaries 25–72; score boundaries 73–168. 50-draw means and 10th–90th simulation percentiles. The pre-72h segment is fitted, not held out. These scores must not be ranked against the current short forecasts.
 

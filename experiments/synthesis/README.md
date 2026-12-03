@@ -4,12 +4,13 @@ Open [the presentation entry point](../../presentation.html) for brief onboardin
 or go directly to [synthesis.html](../../synthesis.html). The synthesis compares current Momentum GNN and four controls at matched
 forecast origins. It uses saved results only; the older GNN continuation appears
 only as an explicitly historical reference link. Heuristic onboarding retains
-its separate historical IC/LT experiment. All nine PNGs and their captions are in
+its separate historical IC/LT experiment. All ten PNGs and their captions are in
 [presentation-assets/](../../presentation-assets/).
 
 Regenerate without training: `uv run python experiments/synthesis/build_presentation.py`.
 The builder extracts six existing figures from the saved GNN report and plots
-one historical heuristic figure plus two current-model comparisons from the
+one historical heuristic figure, a full-week observed overview with separate
+24-hour Momentum GNN forecast segments, and two current-model comparisons from the
 embedded forecast curves and scores. The builder verifies core model source
 fingerprints, metric coverage, common observed histories, and curve-derived
 RMSE/endpoint errors before publishing. Rebuild the GNN report first if its

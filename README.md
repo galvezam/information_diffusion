@@ -4,7 +4,7 @@ Explore each experiment in its own folder. Reports embed their figures and can b
 opened locally without installing anything.
 
 For the initial presentation draft, open [presentation.html](presentation.html):
-brief heuristic and GNN onboarding plus a cross-family synthesis. All nine PNG
+brief heuristic and GNN onboarding plus a cross-family synthesis. All ten PNG
 figures and captions are in [presentation-assets/](presentation-assets/).
 Rebuild from saved results (no training) with
 `uv run python experiments/synthesis/build_presentation.py`.
