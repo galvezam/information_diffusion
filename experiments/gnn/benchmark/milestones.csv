@@ -1,0 +1,25 @@
+model,adopters,hour
+Observed,500,77.0
+Observed,1000,79.0
+Observed,2000,89.0
+Observed,3000,
+Logistic,500,77.0
+Logistic,1000,97.0
+Logistic,2000,120.0
+Logistic,3000,137.0
+Exposure logistic,500,78.0
+Exposure logistic,1000,96.0
+Exposure logistic,2000,114.0
+Exposure logistic,3000,125.0
+GNN,500,75.0
+GNN,1000,102.0
+GNN,2000,140.0
+GNN,3000,
+No growth,500,
+No growth,1000,
+No growth,2000,
+No growth,3000,
+Linear trend,500,81.0
+Linear trend,1000,143.0
+Linear trend,2000,
+Linear trend,3000,

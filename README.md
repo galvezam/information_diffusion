@@ -7,7 +7,10 @@ opened locally without installing anything.
   Open [heuristic_models.html](experiments/heuristic/heuristic_models.html) for the
   dataset, model mechanics, results, and limitations. A preserved
   [benchmark](experiments/heuristic/benchmark/README.md) holds the pre-GNN numbers.
-- **[GNN](experiments/gnn/README.md)** — next experiment; not implemented yet.
+- **[GNN](experiments/gnn/README.md)** — implemented. Open
+  [gnn.html](experiments/gnn/gnn.html) for an animated event replay, momentum-aware
+  forecasts, model comparisons, and downloadable presentation figures. From the
+  project root, `open gnn.html` opens the report.
 - **[Prompted agents](experiments/prompted_agents/README.md)** — planned.
 - **[Synthesis](experiments/synthesis/README.md)** — planned comparison of all three
   model families once their individual experiments are established.
@@ -39,6 +42,34 @@ and is never overwritten by the runner. The notebook keeps empty outputs; the
 HTML is the rendered result. Select the root `.venv/bin/python` kernel to edit the
 notebook interactively from the root or the experiment directory.
 
+## Run the GNN experiment
+
+```sh
+uv sync --locked
+uv run python experiments/gnn/run.py
+uv run python experiments/gnn/run.py --export
+uv run python -m unittest experiments.gnn.test_wave experiments.gnn.test_gnn
+```
+
+The default experiment uses one 5,000-user graph (seed 42) and forecasts from
+hours 72, 84, 96, and 108, with 6/12/24-hour horizons. A momentum-aware GNN,
+activity-only neural model, recent-rate persistence, IC, and LT start from the
+same observed history at each origin. Fitting uses only pre-origin observations;
+rollouts advance with simulated states. A separately labeled all-week
+reconstruction demonstrates representation, not held-out forecasting skill.
+
+The report embeds its animation, figures, PNG/SVG downloads, and presentation
+ZIP without external runtime dependencies. `--export` additionally writes to
+ignored `experiments/gnn/results/wave/`. Run the dependency-free replay logic
+checks with `node experiments/gnn/test_replay.cjs` after building the report.
+
+The separate [pre-burst report](experiments/gnn/preburst.html) preserves the
+hour-24 continuation experiment and three-sample sensitivity check; rebuild it
+with `uv run python experiments/gnn/run.py --preburst`. The original
+[benchmark](experiments/gnn/benchmark/README.md) is never overwritten by the runner.
+Both experiments use one CPU thread by default and leave source notebook outputs
+empty. These are exploratory results from a previously inspected week.
+
 ## Shared code and data
 
 ```text
@@ -62,8 +93,10 @@ ordering, first-RT adoption labels, and simulation counts shaped
 `(runs, hourly_boundaries)`. `diffusion.evaluation.evaluate_curves` scores the
 ensemble mean against observed cumulative counts. The baseline initializes at
 hour 24, fits boundaries 25–72, and tests boundaries 73–168 without injecting later
-observations into the simulated state. Future comparisons must explicitly match
-sample, split, forecast origin, and available information.
+observations into the simulated state. The GNN wave demo instead refits and
+reinitializes all families at matched later origins; its short-horizon errors
+must not be ranked against the original week-long continuation errors. Future
+comparisons must explicitly match sample, split, origin, and available information.
 
 ## Dataset setup
 
@@ -77,4 +110,4 @@ into `data/`, keeping the `.gz` compression:
 They are already present in this working copy. They cover July 1–7, **2012**;
 2015 is the dataset update date. Raw data, environments, caches, and optional
 exports are excluded from Git. Reports and compact benchmark snapshots are kept
-with their experiments. Rebuilding the heuristic report is the end-to-end check.
+with their experiments. Rebuilding each report is its end-to-end check.
