@@ -1,0 +1,31 @@
+{
+  "version": 2,
+  "adjacency": "A[u,v] = u influences v; aggregate with A.T",
+  "state": "first_adoption_hour[node]; infinity = not yet observed/adopted",
+  "boundary": "active iff first_adoption_hour < h; target is [h,h+1)",
+  "windows": "[h-w,h), w in {1,3,6}; previous 3h is [h-6,h-3)",
+  "global_features": [
+    "log new adopters, last 1h",
+    "log mean new adopters, last 3h",
+    "log mean new adopters, last 6h",
+    "1h vs 3h momentum",
+    "recent 3h vs previous 3h momentum",
+    "fraction already active"
+  ],
+  "node_features": [
+    "standardized log in-degree",
+    "standardized log out-degree"
+  ],
+  "incoming_mean_features": [
+    "incoming active fraction",
+    "incoming new fraction, last 1h",
+    "incoming new fraction, last 3h",
+    "incoming new fraction, last 6h",
+    "mean incoming log in-degree",
+    "mean incoming log out-degree"
+  ],
+  "transforms": "log1p(count or hourly mean)/4; log rate ratios/2; log-degree standardized on static topology",
+  "base_hazard": "(mean new adopters in past 3h + 0.5) / max(inactive users,1), clipped to [1e-6,1-1e-6]",
+  "output": "sigmoid(logit(base_hazard) + 2*tanh(neural residual))",
+  "future": "during a forecast all windows advance using simulated adoptions only"
+}

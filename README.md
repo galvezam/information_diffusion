@@ -3,6 +3,12 @@
 Explore each experiment in its own folder. Reports embed their figures and can be
 opened locally without installing anything.
 
+For the initial presentation draft, open [presentation.html](presentation.html):
+brief heuristic and GNN onboarding plus a cross-family synthesis. All nine PNG
+figures and captions are in [presentation-assets/](presentation-assets/).
+Rebuild from saved results (no training) with
+`uv run python experiments/synthesis/build_presentation.py`.
+
 - **[Heuristic models: IC and LT](experiments/heuristic/README.md)** — implemented.
   Open [heuristic_models.html](experiments/heuristic/heuristic_models.html) for the
   dataset, model mechanics, results, and limitations. A preserved
@@ -12,8 +18,8 @@ opened locally without installing anything.
   forecasts, model comparisons, and downloadable presentation figures. From the
   project root, `open gnn.html` opens the report.
 - **[Prompted agents](experiments/prompted_agents/README.md)** — planned.
-- **[Synthesis](experiments/synthesis/README.md)** — planned comparison of all three
-  model families once their individual experiments are established.
+- **[Synthesis](synthesis.html)** — initial heuristic/GNN comparison; prompted
+  agents remain future work.
 
 ## Run the heuristic experiment
 

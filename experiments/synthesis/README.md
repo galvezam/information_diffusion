@@ -1,4 +1,16 @@
-# Synthesis: compare the three model families
+# Synthesis: heuristic and GNN presentation draft
+
+Open [the presentation entry point](../../presentation.html) for brief onboarding,
+or go directly to [synthesis.html](../../synthesis.html). The draft uses saved
+results only and separates hour-24 continuation from matched later-origin
+forecasts. All nine PNGs and their captions are in
+[presentation-assets/](../../presentation-assets/).
+
+Regenerate without training: `uv run python experiments/synthesis/build_presentation.py`.
+The builder extracts six existing figures from the saved GNN report and plots
+three continuation comparisons from the preserved benchmark CSVs.
+
+## Future three-family comparison
 
 **Planned; wait until the heuristic, GNN, and prompted-agent experiments are
 established.** This folder will own the comparison notebook, runner, and
