@@ -1,0 +1,227 @@
+[
+  {
+    "config": {
+      "n_nodes": 5000,
+      "random_seed": 42,
+      "sample_seeds": [
+        42,
+        7,
+        21
+      ],
+      "seed_hour": 24,
+      "train_end": 48,
+      "validation_end": 60,
+      "fit_end": 72,
+      "end_hour": 168,
+      "evaluation_runs": 50,
+      "epochs": 100,
+      "hidden_units": 16,
+      "learning_rate": 0.02,
+      "weight_decays": [
+        0.0,
+        0.001
+      ],
+      "threads": 1,
+      "calibration_bias_bounds": [
+        -8,
+        8
+      ]
+    },
+    "graph": {
+      "full_nodes": 456626,
+      "full_edges": 14855842,
+      "sample_nodes": 5000,
+      "sample_edges": 217777,
+      "sampling": "randomized breadth-first; topology only; not representative"
+    },
+    "node_order_sha256": "bece9bd21b40a29739f55361d6ab85e7c4c72e4fd3cf0dae0dbc6a71eefdfff7",
+    "input_sha256": {
+      "higgs-activity_time.txt.gz": "901b199716a23b0fc0371705e3ae9941b5c9493277aec65456abc4988674ad79",
+      "higgs-retweet_network.edgelist.gz": "4097edebd539043cfc62d9b4ba67676f79523f6dbe896d345fcc127dec3e936e",
+      "higgs-social_network.edgelist.gz": "8e5ea7642a018d9aab2dba0c6a59832c278cecf3895661ec8ff0d65360d40265"
+    },
+    "source_sha256": {
+      "diffusion/data.py": "daee4acbf477ca19f798238be3a7161e42312bc121f025b01d3c0ca8952b089d",
+      "diffusion/evaluation.py": "3dbe9111782d03566ba34cf00b06c8ade8a019082c50606f09c9fb387b3f5895",
+      "pyproject.toml": "556afeb6b89131c81bd50c1c0248f859764addbe5d6cee9c4b2b933d648a5e84",
+      "uv.lock": "bb592af18e1d4616e17a8c65fe1531261e3fdabd05842784e68387e38e837ab2",
+      "experiments/gnn/__init__.py": "bd75f309f1077f1b6e0cc8268b78a463d9273ded0a7025c173ff2b3117143a05",
+      "experiments/gnn/artifacts.py": "ef72247935032c16de9dff8b6b74f15ce015abd6cee1c5d6eb7384e749144d7c",
+      "experiments/gnn/experiment.py": "2c23a149dfdde8684bd0e0b3c2a693e73d308e7b936f411fe664ab488a5aae00",
+      "experiments/gnn/models.py": "a7daafcf35fec1ae52be5c13817dde4c8878357ccc3d56ed743d4c6144d3c6ee",
+      "experiments/gnn/run.py": "530ffe3017cc06038b87c61c8967167fdfba7483f12e7a039edba2f8347ea4ae",
+      "experiments/gnn/test_gnn.py": "e291b1a00fe4ef33e14aa6c55cab4ef50846ab18509e07df8f8f00c74d18c002",
+      "experiments/gnn/training.py": "6a6b84b26959e9abf3f4a6a562766d0cf0f239f99a0a5822afaafbe21f4ed5ac",
+      "experiments/gnn/analysis.ipynb": "767b874d2956134abb738f8f6cd8b5f7bfbe5ff321b5567e93c862ef9e8c8d3b"
+    },
+    "packages": {
+      "numpy": "2.5.5",
+      "scipy": "1.18.1",
+      "pandas": "3.1.1",
+      "torch": "2.15.0",
+      "matplotlib": "3.11.2"
+    },
+    "protocol": {
+      "adoption": "actor first RT; active strictly before boundary",
+      "topology": "reversed social edges; topology-only BFS; sorted node IDs",
+      "training": "at-risk user-hours h=24..47; unweighted BCE",
+      "selection": "minimum validation NLL h=48..59 across checkpoints and weight decay",
+      "calibration": "offset-only logit calibration h=60..71; no refit",
+      "forecast": "autonomous from hour 24; no observed states injected",
+      "one_step": "observed states at h=72..167; scored separately",
+      "external_arrivals": "allowed for all learned models, including zero-exposure users",
+      "uncertainty": "10th\u201390th simulation percentiles; fixed model, not parameter uncertainty",
+      "status": "exploratory: same week already inspected during heuristic work"
+    }
+  },
+  {
+    "config": {
+      "n_nodes": 5000,
+      "random_seed": 7,
+      "sample_seeds": [
+        42,
+        7,
+        21
+      ],
+      "seed_hour": 24,
+      "train_end": 48,
+      "validation_end": 60,
+      "fit_end": 72,
+      "end_hour": 168,
+      "evaluation_runs": 50,
+      "epochs": 100,
+      "hidden_units": 16,
+      "learning_rate": 0.02,
+      "weight_decays": [
+        0.0,
+        0.001
+      ],
+      "threads": 1,
+      "calibration_bias_bounds": [
+        -8,
+        8
+      ]
+    },
+    "graph": {
+      "full_nodes": 456626,
+      "full_edges": 14855842,
+      "sample_nodes": 5000,
+      "sample_edges": 22754,
+      "sampling": "randomized breadth-first; topology only; not representative"
+    },
+    "node_order_sha256": "6f92506426bb3c367141e03fc650c592d6c5b0bb7da17c943b53ffdecf034187",
+    "input_sha256": {
+      "higgs-activity_time.txt.gz": "901b199716a23b0fc0371705e3ae9941b5c9493277aec65456abc4988674ad79",
+      "higgs-retweet_network.edgelist.gz": "4097edebd539043cfc62d9b4ba67676f79523f6dbe896d345fcc127dec3e936e",
+      "higgs-social_network.edgelist.gz": "8e5ea7642a018d9aab2dba0c6a59832c278cecf3895661ec8ff0d65360d40265"
+    },
+    "source_sha256": {
+      "diffusion/data.py": "daee4acbf477ca19f798238be3a7161e42312bc121f025b01d3c0ca8952b089d",
+      "diffusion/evaluation.py": "3dbe9111782d03566ba34cf00b06c8ade8a019082c50606f09c9fb387b3f5895",
+      "pyproject.toml": "556afeb6b89131c81bd50c1c0248f859764addbe5d6cee9c4b2b933d648a5e84",
+      "uv.lock": "bb592af18e1d4616e17a8c65fe1531261e3fdabd05842784e68387e38e837ab2",
+      "experiments/gnn/__init__.py": "bd75f309f1077f1b6e0cc8268b78a463d9273ded0a7025c173ff2b3117143a05",
+      "experiments/gnn/artifacts.py": "ef72247935032c16de9dff8b6b74f15ce015abd6cee1c5d6eb7384e749144d7c",
+      "experiments/gnn/experiment.py": "2c23a149dfdde8684bd0e0b3c2a693e73d308e7b936f411fe664ab488a5aae00",
+      "experiments/gnn/models.py": "a7daafcf35fec1ae52be5c13817dde4c8878357ccc3d56ed743d4c6144d3c6ee",
+      "experiments/gnn/run.py": "530ffe3017cc06038b87c61c8967167fdfba7483f12e7a039edba2f8347ea4ae",
+      "experiments/gnn/test_gnn.py": "e291b1a00fe4ef33e14aa6c55cab4ef50846ab18509e07df8f8f00c74d18c002",
+      "experiments/gnn/training.py": "6a6b84b26959e9abf3f4a6a562766d0cf0f239f99a0a5822afaafbe21f4ed5ac",
+      "experiments/gnn/analysis.ipynb": "767b874d2956134abb738f8f6cd8b5f7bfbe5ff321b5567e93c862ef9e8c8d3b"
+    },
+    "packages": {
+      "numpy": "2.5.5",
+      "scipy": "1.18.1",
+      "pandas": "3.1.1",
+      "torch": "2.15.0",
+      "matplotlib": "3.11.2"
+    },
+    "protocol": {
+      "adoption": "actor first RT; active strictly before boundary",
+      "topology": "reversed social edges; topology-only BFS; sorted node IDs",
+      "training": "at-risk user-hours h=24..47; unweighted BCE",
+      "selection": "minimum validation NLL h=48..59 across checkpoints and weight decay",
+      "calibration": "offset-only logit calibration h=60..71; no refit",
+      "forecast": "autonomous from hour 24; no observed states injected",
+      "one_step": "observed states at h=72..167; scored separately",
+      "external_arrivals": "allowed for all learned models, including zero-exposure users",
+      "uncertainty": "10th\u201390th simulation percentiles; fixed model, not parameter uncertainty",
+      "status": "exploratory: same week already inspected during heuristic work"
+    }
+  },
+  {
+    "config": {
+      "n_nodes": 5000,
+      "random_seed": 21,
+      "sample_seeds": [
+        42,
+        7,
+        21
+      ],
+      "seed_hour": 24,
+      "train_end": 48,
+      "validation_end": 60,
+      "fit_end": 72,
+      "end_hour": 168,
+      "evaluation_runs": 50,
+      "epochs": 100,
+      "hidden_units": 16,
+      "learning_rate": 0.02,
+      "weight_decays": [
+        0.0,
+        0.001
+      ],
+      "threads": 1,
+      "calibration_bias_bounds": [
+        -8,
+        8
+      ]
+    },
+    "graph": {
+      "full_nodes": 456626,
+      "full_edges": 14855842,
+      "sample_nodes": 5000,
+      "sample_edges": 64449,
+      "sampling": "randomized breadth-first; topology only; not representative"
+    },
+    "node_order_sha256": "b941f8d2159ce9b578688d8cb717eef90f22b06f1c8d1a1182c9df2199f70871",
+    "input_sha256": {
+      "higgs-activity_time.txt.gz": "901b199716a23b0fc0371705e3ae9941b5c9493277aec65456abc4988674ad79",
+      "higgs-retweet_network.edgelist.gz": "4097edebd539043cfc62d9b4ba67676f79523f6dbe896d345fcc127dec3e936e",
+      "higgs-social_network.edgelist.gz": "8e5ea7642a018d9aab2dba0c6a59832c278cecf3895661ec8ff0d65360d40265"
+    },
+    "source_sha256": {
+      "diffusion/data.py": "daee4acbf477ca19f798238be3a7161e42312bc121f025b01d3c0ca8952b089d",
+      "diffusion/evaluation.py": "3dbe9111782d03566ba34cf00b06c8ade8a019082c50606f09c9fb387b3f5895",
+      "pyproject.toml": "556afeb6b89131c81bd50c1c0248f859764addbe5d6cee9c4b2b933d648a5e84",
+      "uv.lock": "bb592af18e1d4616e17a8c65fe1531261e3fdabd05842784e68387e38e837ab2",
+      "experiments/gnn/__init__.py": "bd75f309f1077f1b6e0cc8268b78a463d9273ded0a7025c173ff2b3117143a05",
+      "experiments/gnn/artifacts.py": "ef72247935032c16de9dff8b6b74f15ce015abd6cee1c5d6eb7384e749144d7c",
+      "experiments/gnn/experiment.py": "2c23a149dfdde8684bd0e0b3c2a693e73d308e7b936f411fe664ab488a5aae00",
+      "experiments/gnn/models.py": "a7daafcf35fec1ae52be5c13817dde4c8878357ccc3d56ed743d4c6144d3c6ee",
+      "experiments/gnn/run.py": "530ffe3017cc06038b87c61c8967167fdfba7483f12e7a039edba2f8347ea4ae",
+      "experiments/gnn/test_gnn.py": "e291b1a00fe4ef33e14aa6c55cab4ef50846ab18509e07df8f8f00c74d18c002",
+      "experiments/gnn/training.py": "6a6b84b26959e9abf3f4a6a562766d0cf0f239f99a0a5822afaafbe21f4ed5ac",
+      "experiments/gnn/analysis.ipynb": "767b874d2956134abb738f8f6cd8b5f7bfbe5ff321b5567e93c862ef9e8c8d3b"
+    },
+    "packages": {
+      "numpy": "2.5.5",
+      "scipy": "1.18.1",
+      "pandas": "3.1.1",
+      "torch": "2.15.0",
+      "matplotlib": "3.11.2"
+    },
+    "protocol": {
+      "adoption": "actor first RT; active strictly before boundary",
+      "topology": "reversed social edges; topology-only BFS; sorted node IDs",
+      "training": "at-risk user-hours h=24..47; unweighted BCE",
+      "selection": "minimum validation NLL h=48..59 across checkpoints and weight decay",
+      "calibration": "offset-only logit calibration h=60..71; no refit",
+      "forecast": "autonomous from hour 24; no observed states injected",
+      "one_step": "observed states at h=72..167; scored separately",
+      "external_arrivals": "allowed for all learned models, including zero-exposure users",
+      "uncertainty": "10th\u201390th simulation percentiles; fixed model, not parameter uncertainty",
+      "status": "exploratory: same week already inspected during heuristic work"
+    }
+  }
+]

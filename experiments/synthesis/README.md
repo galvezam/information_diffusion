@@ -22,8 +22,16 @@ that the protocols match; otherwise rerun the families on a common configuration
 For a small prompted-agent pilot, rerun IC/LT and GNN on that same graph instead
 of ranking its scores against the 5,000-user baseline.
 
-The [heuristic benchmark](../heuristic/benchmark/README.md) is the first preserved
-reference. The current held-out week has already been inspected; distinguish
+The [heuristic benchmark](../heuristic/benchmark/README.md) and
+[GNN benchmark](../gnn/benchmark/README.md) are preserved references. The latter
+includes both autonomous curves and separately labeled observed-state one-step
+scores, plus three graph samples. The current held-out week has already been inspected; distinguish
 exploratory comparisons from any new, predeclared evaluation.
+
+The [wave demo](../gnn/gnn.html) also compares models at matched origins 72, 84,
+96, and 108 with short horizons. Its report embeds a downloadable kit of curves,
+scores, feature definitions, and fingerprints. These forecasts use a different
+protocol from the preserved hour-24 continuation benchmarks. Its all-week
+reconstruction is an in-sample demonstration, not a held-out comparison.
 
 [All experiments](../../README.md)
