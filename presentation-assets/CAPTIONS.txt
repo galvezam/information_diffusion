@@ -17,10 +17,10 @@ Retrospective representation demo: both learned models fit all user-hours from 2
 Observed network storyboard with fixed positions. Teal means the user has already made a first RT; gray means not yet. Only 160 topology-selected users and at most 450 undirected display edges are drawn. Training uses the complete directed 5,000-user induced graph. Edges do not identify causal retweet transmissions.
 
 07_heuristic_continuation.png
-Source: preserved heuristic and GNN benchmark/curves.csv; July 1–7, 2012. 50-draw means and 10th–90th simulation percentiles. Initialize at hour 24; score boundaries 73–168. The continuation GNN is the earlier model, not the momentum GNN. Fitting procedures differ by family.
+Historical IC/LT benchmark only. Fit boundaries 25–72; score boundaries 73–168. 50-draw means and 10th–90th simulation percentiles. The pre-72h segment is fitted, not held out. These scores must not be ranked against the current short forecasts.
 
-08_continuation_synthesis.png
-Source: preserved heuristic and GNN benchmark/curves.csv; July 1–7, 2012. 50-draw means and 10th–90th simulation percentiles. Initialize at hour 24; score boundaries 73–168. The continuation GNN is the earlier model, not the momentum GNN. Fitting procedures differ by family.
+08_matched_forecasts.png
+Current Momentum GNN and four controls, all initialized at each observed origin. Twelve-hour autonomous forecasts; 50-draw means, Momentum GNN 10th–90th simulation band. Panels use different vertical scales. Activity only and Momentum GNN coincide at 84h because both select epoch zero. IC restarts all observed adopters with fresh attempts; this is a restart baseline, not a continuation of their original transmission histories.
 
-09_error_tradeoff.png
-Source: preserved benchmark metrics.csv files; seed 42. Left: cumulative RMSE over boundaries 73–168. Right: predicted minus observed cumulative adoption at hour 168. A good endpoint does not guarantee good timing.
+09_matched_errors.png
+Current models at the same 12-hour horizon. Left: cumulative RMSE (lower is better). Right: signed endpoint error (closer to zero is better). Connecting lines guide the eye between separately fitted origins; they are not trajectories or independent-event evidence.
