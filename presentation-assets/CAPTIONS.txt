@@ -1,0 +1,26 @@
+01_observed_wave.png
+Observed first-RT adoption in the 5,000-user sample. Left: new adopters in the hour ending at each boundary. Right: cumulative adoption. Dashed lines mark the four forecast origins; they are not training/test splits shared by every forecast.
+
+02_forecast_hourly.png
+Twelve-hour autonomous forecasts from four matched origins. Hourly new adopters expose errors in the shape and timing of the wave. Each panel has its own vertical scale. Lines are 50-draw means; the GNN band is the 10th–90th simulation percentile. Activity-only and GNN overlap at hour 84 because both select the zero-residual checkpoint.
+
+03_forecast_totals.png
+Twelve-hour autonomous forecasts from four matched origins. Cumulative new adopters start at zero at each origin, so the initial observed population cannot conceal forecast error. Each panel has its own vertical scale. Lines are 50-draw means; the GNN band is the 10th–90th simulation percentile. Activity-only and GNN overlap at hour 84 because both select the zero-residual checkpoint.
+
+04_all_models_and_horizons.png
+All five models start from the same observed state at each origin. IC/LT are retuned on the preceding 24-hour curve and restarted; they are not the old hour-24 benchmark. Right: equal-weight mean error over the four origins, not independent-event evidence. Lower RMSE is better.
+
+05_retrospective_reconstruction.png
+Retrospective representation demo: both learned models fit all user-hours from 24 through 167 for 128 epochs and receive observed states at every hour. These are in-sample expected hourly adoptions, not autonomous trajectories or held-out forecasts. No reconstruction weights are used in the forecast panels.
+
+06_network_storyboard.png
+Observed network storyboard with fixed positions. Teal means the user has already made a first RT; gray means not yet. Only 160 topology-selected users and at most 450 undirected display edges are drawn. Training uses the complete directed 5,000-user induced graph. Edges do not identify causal retweet transmissions.
+
+07_heuristic_continuation.png
+Source: preserved heuristic and GNN benchmark/curves.csv; July 1–7, 2012. 50-draw means and 10th–90th simulation percentiles. Initialize at hour 24; score boundaries 73–168. The continuation GNN is the earlier model, not the momentum GNN. Fitting procedures differ by family.
+
+08_continuation_synthesis.png
+Source: preserved heuristic and GNN benchmark/curves.csv; July 1–7, 2012. 50-draw means and 10th–90th simulation percentiles. Initialize at hour 24; score boundaries 73–168. The continuation GNN is the earlier model, not the momentum GNN. Fitting procedures differ by family.
+
+09_error_tradeoff.png
+Source: preserved benchmark metrics.csv files; seed 42. Left: cumulative RMSE over boundaries 73–168. Right: predicted minus observed cumulative adoption at hour 168. A good endpoint does not guarantee good timing.
