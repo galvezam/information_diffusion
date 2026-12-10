@@ -1,100 +1,207 @@
-# Higgs diffusion: event replay and short forecasts
+# Microscopic adoption → macroscopic diffusion
 
-Open **[gnn.html](gnn.html)** for the offline report. It explains the data,
-assumptions, feature schema, model mechanics, and results for a first-time reader.
-The animation replays observed adoption and precomputed forecasts; each figure
-has PNG/SVG download links, and a presentation ZIP bundles figures and captions.
+**Question:** Given the social graph and adoption history before hour h, which
+inactive users will first retweet during [h, h+1)? Do actual neighbor connections
+improve the resulting cumulative adoption forecast beyond a graph-free MLP?
+
+A node is a user; adoption is their first RT during the observed week. It is
+permanent. Raw follower edges are reversed into information flow: A[u,v] means
+u can influence v. The same topology-only 5,000-user sample is used by all models.
+
+## Three small learned models
+
+Every user has six input features: adopted status, adoption in the previous hour,
+standardized log in/out degree, population adopted fraction, and population
+new-adopter fraction in the previous hour. All dynamic features use history
+strictly before h. Static degrees use the available social graph.
+
+- **MLP:** six inputs → 16 ReLU units → one sigmoid adoption probability.
+- **GNN:** average the four user-specific features of incoming neighbors,
+  concatenate these four messages with the six own features, then apply
+  10 → 16 ReLU → one sigmoid. This is a single directed mean-aggregation layer.
+- **GNN shuffled:** identical to GNN, but a fixed permutation shuffles message
+  source identities before aggregation. It has identical parameter count and
+  tests whether the actual alignment between users and connections matters.
+
+The MLP has no neighbor messages but retains user degrees. Thus the comparison
+isolates neighbor information beyond degree, rather than all topology. The
+shuffled control preserves each recipient's number of inputs but is not a
+full degree-preserving graph rewiring. Sparse input aggregation is precomputed
+for training; for this one-layer architecture it is mathematically equivalent
+to computing it inside every forward pass. There are no embeddings, residual
+rate corrections, attention layers, or post-training calibration.
+
+## Training and evaluation
+
+1. Build one binary example for each inactive user at each hour from 24 to 71.
+   The target is first adoption in that next hour. Already adopted users are
+   excluded from the loss; their states remain available to neighbors.
+2. Use hours 24–59 for fitting and 60–71 for chronological validation. Select
+   0, 10, 25, 50, or 100 epochs by validation binary cross-entropy. Reinitialize
+   and refit for that many epochs on all hours 24–71. Optimize unweighted binary
+   cross-entropy with Adam (learning rate .01, weight decay .0001). Initialize
+   the output bias from smoothed training-only prevalence. No class balancing
+   is used, so predicted probabilities retain their frequency interpretation.
+3. Fit IC/LT parameters and step durations against the observed pre-origin
+   cumulative curve from hour 24 through 72, using their existing grid and
+   unchanged simulator. Reinitialize all models with the observed adopters
+   strictly before hour 72. IC gives those seeds one fresh attempt; LT draws
+   fresh thresholds. These are explicit snapshot approximations.
+4. Forecast hours 72–167 autonomously. At each hour, sample each inactive user's
+   adoption from its predicted probability. Update all users synchronously;
+   then use only simulated states in the next step. No future observed states
+   or population activity enter the rollout.
+5. Count adopted users at each boundary, average across simulations, and compare
+   to the observed cumulative curve at boundaries 73–168. **Cumulative-curve
+   RMSE is primary**; MAE and signed final-count error are secondary. The
+   initialization boundary is excluded from scoring. Never sum repeated hourly
+   probabilities for the same user: each simulated user can adopt only once.
+
+Three sequential seeds (42, 43, 44) each use 50 simulation runs. Parameters and
+checkpoints are never selected on forecast errors. `gains.csv` reports paired
+MLP-minus-GNN and shuffled-minus-GNN RMSE: positive means the GNN improved the
+curve. `aggregate_metrics.csv` scores the pooled ensemble; `metrics.csv` scores
+each replicate separately. Pooling and averaging replicate RMSE are different.
+
+This is an exploratory comparison on one previously inspected week and one
+nonrepresentative graph sample. Random-seed variation does **not** establish
+statistical significance. Evidence for graph contribution would be consistent
+positive gains against both controls, followed by testing on additional graph
+samples and independent events. Curve accuracy alone cannot prove correct user
+identities or causal influence. IC/LT cannot activate users disconnected from
+seeds; neural models can represent adoption from outside the sampled network.
+
+## Run and inspect
 
 From the repository root:
 
 ```sh
-open gnn.html
 uv sync --locked
-uv run python experiments/gnn/run.py --export
-uv run python -m unittest experiments.gnn.test_wave experiments.gnn.test_gnn
-node experiments/gnn/test_replay.cjs
+uv run python -m experiments.gnn.run
+uv run python -m unittest experiments.gnn.test_gnn
 ```
 
-From this folder, use `uv run python run.py --export`. No GPU, API key, notebook
-server, or external JavaScript service is needed. Training uses one process and
-one numerical thread by default. Python dependencies stay in the root virtual
-environment, managed by uv. The replay logic check uses Node with no packages;
-it exercises a small DOM stub, not a real browser or PNG renderer.
+Use `--seeds 42 --runs 10 --fit-runs 3` for a shorter run. Use `--graph-seed 7`
+and a separate `--output` directory for topology-sample sensitivity. All runs
+use one numerical thread and one process. The original baseline files are never
+rewritten by this experiment.
 
-## Experiment
+Outputs in ignored `experiments/gnn/results/`:
 
-A topology-only 5,000-user graph sample (seed 42) supplies directed influence
-edges. Adoption is the actor's first RT in the week. Each forecast starts from
-observations strictly before its origin: **72, 84, 96, or 108 hours** after July 1,
-2012, UTC. The same 50-draw simulations are scored over 6-, 12-, and 24-hour horizons.
+- `cumulative_adoption.png` / `.svg`: observed and predicted cumulative curves.
+  Shading is simulation 10–90% spread, not a confidence interval.
+- `curves.csv`, `metrics.csv`, `aggregate_metrics.csv`, `gains.csv`: curve scores.
+- `node_predictions.csv`: per-user adoption probabilities derived from autonomous
+  rollouts at 24 hours and the final horizon, with observed outcomes for inspection.
+- `adoption_times.npz`, `draws.npz`, `nodes.csv`: individual sampled histories,
+  cumulative counts, and node ordering; infinity means no simulated adoption.
+- `selected.csv`, `training.csv`, `baseline_selected.csv`, `baseline_search.csv`:
+  selection records; `weights.pt`: fitted weights.
+- `manifest.json`: settings, input/source fingerprints, features, and limitations.
 
-The models are recent-rate persistence, an activity-only neural model, a
-momentum-aware mean-aggregation GNN, and refitted/reinitialized IC and LT. The
-neural models receive counts and growth ratios over the last 1, 3, and 6 hours;
-the GNN additionally sees user degree and incoming-neighbor activity/recency.
-During forecasts those features advance using simulated adoptions only.
+Code: `models.py` defines features, models, and simulation; `training.py` handles
+binary labels and fitting; `experiment.py` compares models; `run.py` exports results.
 
-Select neural checkpoints using the last six pre-origin hours, then refit for
-that epoch count on all pre-origin training examples. A separate all-week fit
-with observed-state refresh is labeled **retrospective reconstruction**, never
-scored as a held-out forecast. The report includes exact settings and fingerprints.
+## Initial default run
 
-At origin 96, GNN 12-hour cumulative RMSE is about 25.7 users versus 39.1 for
-recent-rate persistence and 23.6 for activity-only learning. At origin 84 the
-neural models select epoch zero and coincide with a moving recent-rate hazard.
-The graph does not consistently beat crowd-level activity. Origin 72 remains a
-hard unseen-surge test; later origins also cover easier parts of the wave.
+The pooled cumulative-curve RMSE was 1,585.8 users for GNN, 1,591.4 for MLP,
+1,594.1 for shuffled GNN, 754.7 for IC, and 427.1 for LT. The GNN's improvement
+over MLP is only about 0.35%; its gain against the shuffled control changes sign
+across seeds. This run provides little evidence that real neighbor messages add
+useful forecasting information. All three learned models substantially miss
+the post-training surge. The follow-up below uses this already examined week
+for exploratory design work, not independent confirmation.
 
-## Where to work
+## Follow-up: model design versus data limitations
 
-- `analysis.ipynb`: settings, first-reader narrative, and report composition.
-- `momentum.py`: schema v2, sparse messages, neural fitting, state updates.
-- `wave.py`: matched-origin experiment, heuristic fitting, metrics, manifests.
-- `presentation.py`: static figures, presentation kit, layout, replay payload.
-- `replay.js`, `report.css`: self-contained player and report styling.
-- `run.py`: execute the notebook in memory and render HTML.
-- `test_wave.py`, `test_gnn.py`: temporal boundaries, leakage, direction, metrics.
-- `test_replay.cjs`: playback/control/export-handler regression checks.
+The investigation ran 64 Higgs model fits plus six synthetic controls. It kept
+the original failure and all unsuccessful candidates. IC/LT code remains unchanged.
+View [model comparisons](results/investigation-report/model_comparison.png) and
+[the data shift / synthetic check](results/investigation-report/data_and_positive_control.png).
 
-The notebook keeps empty outputs on disk. Select the root `.venv/bin/python`
-kernel when editing interactively. `run.py` discovers the shared root and works
-from either the repository root or this folder.
+`investigate.py` tests six formulations: original, optimization-only (raw inputs,
+longer training and no weight decay), standardized inputs, log-count inputs,
+logistic regression on log-count inputs, and an additive neural adoption-rate
+model. The log-count GNN keeps the same one-hop, 16-hidden-unit architecture;
+it expresses recent population activity and incoming adoption exposure as
+`log1p(count)` instead of tiny fractions, then standardizes using fitting data
+only. The MLP receives the corresponding non-neighbor features. All neural
+variants still learn individual next-hour adoption labels.
 
-## Exports and presentation assets
+Revised training uses Adam at .01, unweighted BCE divided by training prevalence
+(a constant scaling, not class reweighting), no weight decay, and checkpoints
+0/25/100/300. Normalizers and models are refitted using pre-origin data only.
+Selection can use validation BCE or autonomous cumulative-curve RMSE over the
+last 12 pre-origin hours, with 20 common-random-number simulations per checkpoint.
+Reported forecast scores never select checkpoints.
 
-Normal runs rebuild `gnn.html`, including its embedded figure downloads and ZIP.
-`--export` also writes ignored `results/wave/`:
+The `hazard.py` alternative learns a background rate from fixed user degrees plus
+nonnegative contributions from mean incoming active/recent fractions. It maps
+the sum to probability with `1 - exp(-rate)`, avoiding exponential extrapolation
+of cumulative population activity. This deliberately simple rate formulation
+is an experimental control, not a new default declared superior on real data.
 
-- `figures/`: six figures in 200-dpi PNG and editable SVG formats.
-- `presentation-kit.zip`, `captions.txt`: slide-ready assets and explanations.
-- `metrics.csv`, `curves.csv`: all origins, horizons, and models.
-- `selected.csv`, `search.csv`: checkpoint and heuristic parameter selection.
-- `local_scores.csv`, `local_curves.csv`: separately labeled observed-state scores.
-- `reconstruction.csv`: all-week in-sample reconstruction only.
-- `feature_schema.json`, `feature_examples.csv`: exact feature contract and examples.
-- `replay_data.json`: observed and simulated data used by the player.
-- `sample_nodes.csv`, `weights.pt`, `draws.npz`, `manifest.json`: replay/provenance.
+Findings:
 
-The player downloads the selected frame as SVG or a 2200 × 1300 PNG. It depicts
-160 topology-selected users with fixed layout; curves and metrics use all 5,000.
-Displayed edges are simplified undirected routes for readability, not inferred
-transmissions. IC/LT have aggregate curves but no per-node animation trace.
+- **Design mattered, but simply training harder did not fix the original task.**
+  Standardization often improved pre-origin likelihood but created unstable
+  autonomous feedback. The optimization-only control also failed to beat LT.
+  The additive GNN reduced the hour-72 long-forecast RMSE to about 1,107, still
+  far above LT's approximately 424 in that run; validation selected epoch zero,
+  so this is an initialization/inductive-prior result, not learned graph skill.
+- **Comparable forecasts are possible after the surge.** At origin 96, the
+  log-count variant with curve-based validation was frozen and evaluated on
+  graph seeds 42/7/21 and training seeds 42/43/44. Across those nine cases, mean
+  per-case cumulative RMSE was MLP 62.0, GNN 80.1, shuffled GNN 90.3, recent rate
+  84.8, IC 325.5, and LT 1,422.8. These are 24-hour forecasts, not a replacement
+  score for the original 96-hour task. The GNN beat MLP in only 2/9 cases.
+  Pooling the three training-seed ensembles before scoring also leaves the MLP
+  ahead on all three graph samples. The seed-42 GNN ensemble scores 73.6 versus
+  MLP 67.9 and recent rate 51.5. Mean replicate RMSE and pooled-curve RMSE are
+  separately exported; they must not be conflated.
+- **The original cutoff precedes a new regime.** The default graph provides
+  only 387 positive training user-hours. The largest training-hour count is 23;
+  the later peak is 335. The dataset surrounds the July 4 announcement, per
+  [SNAP's dataset description](https://snap.stanford.edu/data/higgs-twitter.html).
+  Our models receive no announcement or external-news covariate. This is one
+  observed event, not a collection of independent waves from which to learn
+  when such shocks happen. This limits what the experiment establishes; it is
+  not a proof that all possible forecasting methods must fail.
+- **Much of the influencing context is omitted.** The default induced sample
+  retains 40.7% of its users' incoming social edges; 47.2% of sampled adopters'
+  first-retweet targets are outside the sample. For graph seeds 7 and 21, the
+  outside-target fractions are 84.2% and 71.3%. Source location is descriptive
+  evidence of missing context, not a causal attribution for each adoption.
+- **The learning pipeline can recover real graph signal when it is present.**
+  In a synthetic, known neighbor-driven process with equal-degree users, the
+  additive-rate GNN scores RMSE 10.2 versus MLP 117.2 and shuffled GNN 92.4.
+  Its mean within-hour AUC is .828 versus .500 for MLP. This is a positive
+  software/model control, not evidence of the same mechanism in Higgs.
 
-## Separate continuation reference
+Use the revised MLP/GNN comparison as a short-horizon forecasting experiment
+with an explicit negative/weak graph-contribution finding. Retain the original
+pre-surge forecast as a stress test. Establishing a general graph advantage
+would require independent events/cascades and more complete exposure histories.
+The samples and seeds here do not supply independent-event statistical evidence.
 
-[preburst.html](preburst.html), `preburst.ipynb`, and the preserved
-[benchmark/](benchmark/README.md) retain the hour-24 continuation experiment.
-Its implementation remains in `models.py`, `training.py`, `experiment.py`, and
-`artifacts.py`. Rebuild it with:
+Reproduce the investigation from the repository root (all jobs are sequential
+and single-threaded; separate invocations may be run sequentially):
 
 ```sh
-uv run python experiments/gnn/run.py --preburst --export
+uv run python -m experiments.gnn.investigate --variants original standardized log-count logistic --models MLP GNN --output experiments/gnn/results/investigation-sweep
+uv run python -m experiments.gnn.investigate --variants optimized --models MLP GNN --output experiments/gnn/results/investigation-optimize
+uv run python -m experiments.gnn.investigate --variants original log-count logistic --models MLP GNN --origins 72 84 96 120 --horizon 24 --selection curve --runs 30 --output experiments/gnn/results/investigation-rolling
+uv run python -m experiments.gnn.investigate --variants hazard --selection curve --runs 30 --output experiments/gnn/results/investigation-hazard
+uv run python -m experiments.gnn.investigate --variants log-count --origins 96 --horizon 24 --graph-seeds 42 7 21 --seeds 42 43 44 --selection curve --runs 30 --output experiments/gnn/results/investigation-sensitivity
+uv run python -m experiments.gnn.investigate --audit-coverage --graph-seeds 42 7 21 --output experiments/gnn/results/investigation-sweep
+uv run python -m experiments.gnn.synthetic_check
+uv run python -m experiments.gnn.report_investigation
+uv run python -m unittest experiments.gnn.test_gnn experiments.gnn.test_investigate
 ```
 
-That export still uses `results/` and its `sample-7/` / `sample-21/` folders; the
-wave demo uses the separate `results/wave/` directory. The runner never writes
-into `benchmark/`. Do not compare the continuation benchmark's RMSE directly
-with a later-origin 12-hour forecast. The original heuristic report and snapshot
-remain unchanged.
-
-[All experiments](../../README.md)
+Each investigation directory saves every candidate's scores, selection history,
+curves, and autonomous per-user adoption probabilities. `observed_state_*` files
+are explicitly teacher-forced next-hour diagnostics, not autonomous forecast
+scores. `investigation-report/` contains figures, paired gains, summary JSON,
+mean replicate scores, and pooled ensemble scores. All generated results remain
+ignored; the experiment code and these instructions are the reproducible source.

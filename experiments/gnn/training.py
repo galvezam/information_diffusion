@@ -1,144 +1,59 @@
-"""Chronological fitting, validation checkpoint selection, and calibration."""
-from copy import deepcopy
-
+"""Unweighted binary likelihood on inactive user-hours; chronological selection."""
 import numpy as np
 import pandas as pd
-from scipy.optimize import minimize_scalar
-from scipy.special import expit
-from scipy.stats import rankdata
 import torch
 from torch.nn import functional as F
 
-from .models import AdoptionModel, transition
+from .models import AdoptionModel
 
 
-def examples(features, first_hours, hours, model):
-    """Only inactive user-hours contribute to the loss or classification metrics."""
-    inputs, labels = [], []
+def examples(features, history, hours, name):
+    xs, ys = [], []
+    history = np.asarray(history)
     for hour in hours:
-        active, risk, adopted = transition(first_hours, hour)
-        inputs.append(features.inputs(active, hour, model)[0, risk])
-        labels.append(adopted[risk].astype(np.float32))
-    if not labels or not sum(len(y) for y in labels):
-        raise ValueError("No at-risk user-hours in this split")
-    return torch.from_numpy(np.concatenate(inputs)), torch.from_numpy(np.concatenate(labels))
+        risk = history >= hour
+        xs.append(features.inputs(history, hour, name)[0, risk])
+        ys.append(((history >= hour) & (history < hour + 1))[risk].astype(np.float32))
+    if not xs or not sum(len(y) for y in ys):
+        raise ValueError("No inactive user-hours in training interval")
+    return torch.from_numpy(np.concatenate(xs)), torch.from_numpy(np.concatenate(ys))
 
 
-def fit_model(features, first_hours, name, train_end=48, validation_end=60,
-              epochs=100, learning_rate=.02, weight_decays=(0.0, .001), seed=42):
-    """Train [origin,48), select on [48,60), calibrate on [60,72).
+def fit(features, history, name, start=24, origin=72, validation_hours=12,
+        checkpoints=(0, 10, 25, 50, 100), seed=42):
+    if not 0 <= start < origin - validation_hours < origin:
+        raise ValueError("Require training, validation, then forecast intervals")
+    if not checkpoints or tuple(sorted(set(checkpoints))) != tuple(checkpoints) or min(checkpoints) < 0:
+        raise ValueError("Checkpoints must be increasing nonnegative epochs")
+    # This is the only history ever supplied to training/validation/refitting.
+    history = np.where(np.asarray(history) < origin, history, np.inf)
+    train = examples(features, history, range(start, origin - validation_hours), name)
+    valid = examples(features, history, range(origin - validation_hours, origin), name)
 
-    No refit: keeping the calibration interval separate avoids calibrating on
-    in-sample fitted predictions. All optimization uses unweighted full-risk BCE.
-    """
-    if not features.seed_hour < train_end < validation_end < features.fit_end:
-        raise ValueError("Require origin < train_end < validation_end < fit_end")
-    if epochs < 1 or learning_rate <= 0 or not weight_decays or min(weight_decays) < 0:
-        raise ValueError("Invalid optimizer settings")
-    train_x, train_y = examples(features, first_hours, range(features.seed_hour, train_end), name)
-    val_x, val_y = examples(features, first_hours, range(train_end, validation_end), name)
-    cal_x, cal_y = examples(features, first_hours, range(validation_end, features.fit_end), name)
-    rate = float(train_y.mean())
-    if not 0 < rate < 1:
-        raise ValueError("Training needs both adoption and non-adoption user-hours; increase sample size")
-    history, candidates = [], []
-    best_loss, best_state, chosen = float("inf"), None, None
-    for decay in weight_decays:
+    def initialize(data):
         torch.manual_seed(seed)
+        # Smoothed training-only prevalence handles intervals with zero positives.
+        rate = float((data[1].sum() + .5) / (len(data[1]) + 1))
         model = AdoptionModel(name, rate)
-        optimizer = torch.optim.Adam(model.parameters(), lr=learning_rate, weight_decay=decay)
-        candidate_loss, candidate_epoch = float("inf"), None
-        for epoch in range(epochs + 1):
-            # Include the initialized constant-rate model as a valid checkpoint.
-            model.eval()
+        return model, torch.optim.Adam(model.parameters(), lr=.01, weight_decay=1e-4)
+
+    model, optimizer = initialize(train)
+    rows = []
+    for epoch in range(max(checkpoints) + 1):
+        if epoch in checkpoints:
             with torch.no_grad():
-                train_loss = float(F.binary_cross_entropy_with_logits(model(train_x), train_y))
-                val_loss = float(F.binary_cross_entropy_with_logits(model(val_x), val_y))
-            history.append(dict(model=name, weight_decay=decay, epoch=epoch,
-                                train_nll=train_loss, validation_nll=val_loss))
-            if val_loss < candidate_loss:
-                candidate_loss, candidate_epoch = val_loss, epoch
-            if val_loss < best_loss:
-                best_loss, best_state = val_loss, deepcopy(model.state_dict())
-                chosen = dict(model=name, weight_decay=decay, epoch=epoch, validation_nll=val_loss)
-            if epoch == epochs:
-                break
-            model.train()
+                loss = float(F.binary_cross_entropy_with_logits(model(valid[0]), valid[1]))
+            rows.append(dict(model=name, seed=seed, epoch=epoch, validation_bce=loss))
+        if epoch < max(checkpoints):
             optimizer.zero_grad()
-            loss = F.binary_cross_entropy_with_logits(model(train_x), train_y)
-            loss.backward()
+            F.binary_cross_entropy_with_logits(model(train[0]), train[1]).backward()
             optimizer.step()
-        candidates.append(dict(model=name, weight_decay=decay, epoch=candidate_epoch,
-                               validation_nll=candidate_loss))
-    model.load_state_dict(best_state)
+    selected = min(rows, key=lambda row: row["validation_bce"])
+    full = examples(features, history, range(start, origin), name)
+    model, optimizer = initialize(full)
+    for _ in range(selected["epoch"]):
+        optimizer.zero_grad()
+        F.binary_cross_entropy_with_logits(model(full[0]), full[1]).backward()
+        optimizer.step()
     model.eval()
-    with torch.no_grad():
-        logits = model(cal_x).numpy().astype(np.float64)
-    labels = cal_y.numpy()
-    # Offset-only calibration preserves ranking. Bounds keep degenerate intervals finite.
-    objective = lambda bias: float(np.mean(np.logaddexp(0, logits + bias) - labels * (logits + bias)))
-    optimum = minimize_scalar(objective, bounds=(-8, 8), method="bounded")
-    if not optimum.success:
-        raise RuntimeError("Calibration optimization failed")
-    model.calibration_bias.fill_(float(optimum.x))
-    chosen.update(calibration_bias=float(optimum.x), calibration_nll_before=objective(0),
-                  calibration_nll_after=objective(optimum.x), train_user_hours=len(train_y),
-                  train_adoptions=int(train_y.sum()), validation_user_hours=len(val_y),
-                  validation_adoptions=int(val_y.sum()), calibration_user_hours=len(cal_y),
-                  calibration_adoptions=int(cal_y.sum()))
-    return model, chosen, pd.DataFrame(candidates), pd.DataFrame(history)
-
-
-def classification_metrics(labels, probabilities):
-    """Brier, log loss, and tie-aware AP/AUC; absent classes yield undefined ranks."""
-    y = np.asarray(labels, dtype=bool)
-    p = np.asarray(probabilities, dtype=float)
-    if y.ndim != 1 or y.shape != p.shape or not len(y):
-        raise ValueError("Expected matching, nonempty label/probability vectors")
-    if not np.isfinite(p).all() or np.any((p < 0) | (p > 1)):
-        raise ValueError("Probabilities must lie in [0,1]")
-    positive, negative = int(y.sum()), int((~y).sum())
-    clipped = np.clip(p, 1e-12, 1 - 1e-12)
-    order = np.argsort(-p, kind="stable")
-    ends = np.r_[np.flatnonzero(np.diff(p[order]) != 0), len(p) - 1]
-    tp = np.cumsum(y[order])[ends]
-    precision = tp / (ends + 1)
-    recall = tp / positive if positive else np.full(len(tp), np.nan)
-    ap = float(np.sum(np.diff(np.r_[0, recall]) * precision)) if positive else np.nan
-    auc = ((rankdata(p)[y].sum() - positive * (positive + 1) / 2) / (positive * negative)
-           if positive and negative else np.nan)
-    metrics = dict(user_hours=len(y), adoptions=positive, prevalence=float(y.mean()),
-                   mean_probability=float(p.mean()), brier=float(np.mean((p - y) ** 2)),
-                   nll=float(-np.mean(y * np.log(clipped) + (~y) * np.log1p(-clipped))),
-                   average_precision=ap, roc_auc=float(auc))
-    return metrics, pd.DataFrame(dict(threshold=p[order][ends], precision=precision, recall=recall))
-
-
-def reliability(labels, probabilities, bins=10):
-    """Equal-width bins; include counts so rare hazards are not misleading."""
-    labels, probabilities = np.asarray(labels), np.asarray(probabilities)
-    index = np.minimum((probabilities * bins).astype(int), bins - 1)
-    return pd.DataFrame([dict(bin=i, lower=i / bins, upper=(i + 1) / bins,
-        count=int((index == i).sum()), mean_probability=float(probabilities[index == i].mean()),
-        observed_rate=float(labels[index == i].mean()))
-        for i in range(bins) if np.any(index == i)])
-
-
-@torch.inference_mode()
-def one_step(model, features, first_hours, hours):
-    labels, raw, calibrated, hourly = [], [], [], []
-    for hour in hours:
-        active, risk, adopted = transition(first_hours, hour)
-        x = torch.from_numpy(features.inputs(active, hour, model.name)[0, risk])
-        logits = model(x).numpy()
-        p = expit(logits + float(model.calibration_bias))
-        labels.extend(adopted[risk])
-        raw.extend(expit(logits))
-        calibrated.extend(p)
-        hourly.append(dict(model=model.name, hour=hour, at_risk=int(risk.sum()),
-                           observed_new=int(adopted.sum()), expected_new=float(p.sum())))
-    labels, raw, calibrated = map(np.asarray, (labels, raw, calibrated))
-    before, _ = classification_metrics(labels, raw)
-    after, pr = classification_metrics(labels, calibrated)
-    after.update(model=model.name, raw_nll=before["nll"], raw_brier=before["brier"])
-    return after, reliability(labels, calibrated), pr, pd.DataFrame(hourly)
+    return model, dict(selected, training_examples=len(full[1]), positive_examples=int(full[1].sum())), pd.DataFrame(rows)

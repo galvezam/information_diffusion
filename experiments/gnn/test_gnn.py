@@ -1,98 +1,95 @@
-"""Small checks for direction, boundary labels, temporal leakage, and rollouts."""
+"""Regression checks for direction, time boundaries, rollout, and leakage."""
 import unittest
-from copy import deepcopy
-import json
-from pathlib import Path
 
 import numpy as np
 from scipy import sparse
 import torch
 
-from experiments.gnn.experiment import run_experiment
-from experiments.gnn.models import AdoptionModel, Features, ensemble, transition
-from experiments.gnn.training import classification_metrics
-from experiments.gnn.artifacts import load_heuristic_reference
+from diffusion.evaluation import evaluate_curves
+from .models import Features, AdoptionModel, rollout
+from .training import examples, fit
+from .experiment import run_experiment
 
 
-class GNNTests(unittest.TestCase):
+torch.set_num_threads(1)
+
+
+class MicroscopicTests(unittest.TestCase):
     def setUp(self):
-        torch.set_num_threads(1)
-        self.graph = sparse.csr_matrix([[0, 1, 0], [0, 0, 1], [0, 0, 0]])
+        self.graph = sparse.csr_matrix(([1., 1.], ([0, 1], [1, 2])), shape=(4, 4))
+        self.features = Features(self.graph)
 
-    def test_incoming_messages_and_isolated_nodes(self):
-        features = Features(self.graph)
-        active = np.array([1, 0, 0])
-        x = features.inputs(active, 24, "GNN")[0]
-        np.testing.assert_array_equal(x[:, 4], [0, 1, 0])
-        np.testing.assert_allclose(x[:, 4:], features.incoming @ x[:, :4])
-        np.testing.assert_array_equal(x[0, 4:], 0)
-        self.assertTrue(np.isfinite(x).all())
+    def test_directed_incoming_mean_and_isolate(self):
+        x = self.features.inputs([.5, np.inf, np.inf, np.inf], 1, "GNN")[0]
+        np.testing.assert_array_equal(x[:, 6], [0, 1, 0, 0])
+        np.testing.assert_array_equal(x[:, 7], [0, 1, 0, 0])
+        np.testing.assert_array_equal(x[3, 6:], 0)
+        self.assertEqual(x.shape, (4, 10))
 
-    def test_strict_boundaries_and_risk_mask(self):
-        active, risk, label = transition(np.array([23.99, 24, 24.99, 25, np.inf]), 24)
-        np.testing.assert_array_equal(active, [1, 0, 0, 0, 0])
-        np.testing.assert_array_equal(label, [0, 1, 1, 0, 0])
-        self.assertFalse(np.any(label & ~risk))
+    def test_labels_and_half_open_boundaries(self):
+        history = np.array([.5, 1., 2., np.inf])
+        x, y = examples(self.features, history, [1], "MLP")
+        np.testing.assert_array_equal(y.numpy(), [1, 0, 0])
+        np.testing.assert_array_equal(x[:, 0].numpy(), 0)
+        changed = np.array([.5, 100., 200., np.inf])
+        np.testing.assert_array_equal(self.features.inputs(history, 1, "GNN"),
+                                      self.features.inputs(changed, 1, "GNN"))
 
-    def test_rollout_is_progressive_reproducible_and_synchronous(self):
-        features = Features(self.graph)
-        model = AdoptionModel("Exposure logistic", .5)
-        with torch.no_grad():
-            model.network.weight.zero_()
-            model.network.weight[0, 4] = 200
-            model.network.bias.fill_(-100)
-        seeds = np.array([True, False, False])
-        draws = ensemble(model, features, seeds, end_hour=27, runs=3, seed=10)
-        np.testing.assert_array_equal(draws, np.tile([1, 2, 3, 3], (3, 1)))
-        np.testing.assert_array_equal(draws, ensemble(model, features, seeds, 27, 3, 10))
-        np.testing.assert_array_equal(seeds, [True, False, False])
+    def test_fit_ignores_future_labels(self):
+        a = np.array([.5, 2.5, 4.5, np.inf])
+        b = np.array([.5, 2.5, 100., 101.])
+        model_a, selected_a, _ = fit(self.features, a, "GNN", 0, 4, 1, (0, 2))
+        model_b, selected_b, _ = fit(self.features, b, "GNN", 0, 4, 1, (0, 2))
+        self.assertEqual(selected_a, selected_b)
+        for key, value in model_a.state_dict().items():
+            torch.testing.assert_close(value, model_b.state_dict()[key], rtol=0, atol=0)
 
-    def test_future_labels_do_not_change_fitting_or_rollouts(self):
-        graph = sparse.csr_matrix(np.ones((12, 12)) - np.eye(12))
-        labels = np.array([0, 1.1, 1.8, 2.1, 2.8, 3.1, 3.8, 4.1, 4.8, 5.1, 6.1, np.inf])
-        changed = labels.copy()
-        changed[labels >= 5] = [6.8, 6.9, np.inf]
-        kwargs = dict(seed_hour=1, train_end=3, validation_end=4, fit_end=5,
-                      end_hour=7, runs=3, random_seed=3, epochs=2)
-        first = run_experiment(graph, labels, **kwargs)
-        second = run_experiment(graph, changed, **kwargs)
-        self.assertTrue(first['best'].equals(second['best']))
-        for name in first['models']:
-            np.testing.assert_array_equal(first['predictions'][name], second['predictions'][name])
-            for key, value in first['models'][name].state_dict().items():
-                torch.testing.assert_close(value, second['models'][name].state_dict()[key], rtol=0, atol=0)
-        self.assertFalse(np.array_equal(first['observed'], second['observed']))
-        self.assertTrue((first['best'].calibration_nll_after <= first['best'].calibration_nll_before + 1e-8).all())
+    def test_rollout_ignores_future_and_preserves_counts(self):
+        model = AdoptionModel("MLP", .3)
+        a, times = rollout(model, self.features, [.5, 2., 3., np.inf], 1, 5, runs=8)
+        b, _ = rollout(model, self.features, [.5, 90., np.inf, 5.], 1, 5, runs=8)
+        np.testing.assert_array_equal(a, b)
+        np.testing.assert_array_equal(a[:, 0], 1)
+        self.assertTrue((np.diff(a, axis=1) >= 0).all())
+        self.assertTrue((a <= 4).all())
+        for index, boundary in enumerate(range(1, 6)):
+            np.testing.assert_array_equal(a[:, index], (times < boundary).sum(1))
 
-    def test_tied_probability_metrics(self):
-        metrics, _ = classification_metrics([0, 1, 0, 1], [.2] * 4)
-        self.assertAlmostEqual(metrics['roc_auc'], .5)
-        self.assertAlmostEqual(metrics['average_precision'], .5)
-        metrics, _ = classification_metrics([0, 1], [.1, .9])
-        self.assertEqual(metrics['average_precision'], 1)
-        self.assertEqual(metrics['roc_auc'], 1)
+    def test_synchronous_neighbor_updates(self):
+        class DeterministicExposure(AdoptionModel):
+            def forward(self, x):
+                return torch.where(x[..., 6] > 0, 100., -100.)
+        model = DeterministicExposure("GNN", .1)
+        counts, _ = rollout(model, self.features, [.5, np.inf, np.inf, np.inf], 1, 4, 2)
+        np.testing.assert_array_equal(counts, [[1, 2, 3, 3], [1, 2, 3, 3]])
 
-    def test_invalid_splits(self):
-        with self.assertRaises(ValueError):
-            run_experiment(self.graph, [0, 1, np.inf], train_end=72)
+    def test_shuffling_changes_messages_not_own_features(self):
+        history = [.5, 1.5, np.inf, np.inf]
+        actual = self.features.inputs(history, 2, "GNN")
+        shuffled = self.features.inputs(history, 2, "GNN shuffled")
+        np.testing.assert_array_equal(actual[:, :, :6], shuffled[:, :, :6])
+        self.assertFalse(np.array_equal(actual[:, :, 6:], shuffled[:, :, 6:]))
+        a = sum(p.numel() for p in AdoptionModel("GNN", .1).parameters())
+        b = sum(p.numel() for p in AdoptionModel("GNN shuffled", .1).parameters())
+        self.assertEqual(a, b)
 
-    def test_benchmark_rejects_mismatched_protocol_and_inputs(self):
-        root = Path(__file__).resolve().parents[2]
-        folder = root / "experiments/heuristic/benchmark"
-        reference = json.loads((folder / "manifest.json").read_text())
-        import pandas as pd
-        curves = pd.read_csv(folder / "curves.csv")
-        result = dict(hours=curves.hour.to_numpy(), observed=curves.observed.to_numpy())
-        load_heuristic_reference(root, reference, result)
-        for kind in ("config", "input_sha256", "source_sha256", "graph"):
-            bad = deepcopy(reference)
-            key = next(iter(bad[kind]))
-            bad[kind][key] = "changed"
-            with self.assertRaises(ValueError):
-                load_heuristic_reference(root, bad, result)
-        with self.assertRaises(ValueError):
-            load_heuristic_reference(root, reference, dict(result, observed=result["observed"] + 1))
+    def test_metric_scores_mean_curve_and_excludes_origin(self):
+        scores = evaluate_curves({"test": np.array([[0, 0, 2], [0, 2, 4]])},
+                                 np.array([99, 2, 5]), np.array([1, 2, 3]), 1)
+        self.assertAlmostEqual(scores.test_rmse.iloc[0], np.sqrt(2.5))
+        self.assertEqual(scores.final_error.iloc[0], -2)
+
+    def test_full_small_experiment(self):
+        result = run_experiment(self.graph, [.5, 2.5, 4.5, np.inf], start=0,
+            origin=4, end=7, runs=2, fit_runs=1, seeds=(42,), validation_hours=1,
+            checkpoints=(0, 2))
+        self.assertEqual(len(result["aggregate_metrics"]), 6)
+        self.assertEqual(len(result["gains"]), 1)
+        for curves in result["predictions"].values():
+            self.assertEqual(curves.shape, (2, 4))
+            np.testing.assert_array_equal(curves[:, 0], 2)
+        self.assertTrue(np.isfinite(result["aggregate_metrics"].test_rmse).all())
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     unittest.main()

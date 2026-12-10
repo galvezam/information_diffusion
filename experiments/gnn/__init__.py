@@ -1,1 +1,1 @@
-"""Learned hourly adoption hazards and autonomous diffusion rollouts."""
+"""Microscopic adoption prediction and autonomous cumulative forecasts."""
