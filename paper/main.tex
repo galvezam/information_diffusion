@@ -305,7 +305,7 @@ $e^{-2}\approx0.14$ and $e^{2}\approx7.4$. This design has three consequences. F
 epoch~0 is exactly a moving recent-rate hazard, so selecting zero epochs is a sensible,
 competitive outcome rather than a failure. Second, a few hundred positive
 examples cannot push predictions to absurd rates. Third, the comparison between
-Activity-only and Momentum GNN isolates what the \emph{graph} contributes on top of
+Activity-only and Momentum GNN isolates what the graph contributes on top of
 the same crowd signal.
 
 \paragraph{Fitting without peeking.}
@@ -317,11 +317,11 @@ retrain for that many epochs on all pre-origin data. The forecast interval never
 enters any optimizer call, and no calibration uses test data.
 
 \paragraph{Controls.}
-\emph{Recent rate} is a persistence forecast~\citep{hyndman2021forecasting}. It freezes
+The recent rate is a persistence forecast~\citep{hyndman2021forecasting}. It freezes
 the adopter rate of the last three pre-origin hours and spreads it uniformly over
 at-risk users. Unlike the neural base hazard, this rate does not update during the
-rollout. \emph{IC and LT} are refit on the previous 24 hours of the cumulative curve,
-seeded with users active at $o-24$. They are then \emph{reinitialized} at the origin,
+rollout. IC and LT are refit on the previous 24 hours of the cumulative curve,
+seeded with users active at $o-24$. They are then reinitialized at the origin,
 with every observed adopter as a seed. For IC this gives every past adopter a fresh
 round of attempts, a restart approximation we flag rather than hide.
 
@@ -385,7 +385,7 @@ forecasting experiments: leakage of future information into fitting or
 selection~\citep{kaufman2012leakage}.
 \begin{itemize}
 \item Labels after the fitting cutoff are replaced by $+\infty$ (``not yet adopted'')
-  \emph{before} any fitting routine is called.
+  before any fitting routine is called.
 \item The rollout functions take no label argument, so they cannot be fed true
   future states.
 \item Unit tests perturb post-origin labels and assert that fitted weights and
@@ -439,24 +439,28 @@ data after hour 72.}
 \end{figure}
 
 Table~\ref{tab:continuation} and Figure~\ref{fig:continuation} summarize Protocol~A.
-\textbf{LT fits the early window better but forecasts worse.} LT's fitting RMSE is 35.8
+We find that LT fits the early window better but forecasts worse.
+LT's fitting RMSE is 35.8
 users against IC's 74.3. Yet LT saturates: with uniform thresholds and few active
 neighbors, most of the sample can never cross its threshold, and the mean curve reaches
-only 632 adopters. \textbf{IC has the lowest held-out error.} Its selected setting, with
+only 632 adopters. 
+We also see that IC has the lowest held-out error.
+Its selected setting, with
 $p=0.03$ and 12-hour steps, grows steadily enough to track the late plateau. It still
 misses the surge and undershoots the final size by 870 users. A better fit to the
 past does not imply a better forecast of a regime change.
 
-\textbf{The GNN gets the right total for the wrong reasons.} It ends within 177 users
+Finally, the GNN model gets the right total for the wrong reasons.
+It ends within 177 users
 of the true final size, but its curve is a smooth ramp that crosses the observed
 surge rather than following it. Its cumulative RMSE (940) is worse than IC's. The
 plain logistic model overshoots by more than 1,800 users. Adding the exposure
-feature makes the logistic model \emph{worse}, because exposure grows during the
+feature makes the logistic model worse, because exposure grows during the
 rollout and compounds the overshoot. Across two additional graph samples (seeds 7 and 21),
 logistic regression beats the GNN on rollout RMSE (1027 vs.\ 1170 and 1093 vs.\ 1151).
 The GNN's single-sample advantage is not robust.
 
-\textbf{One-step ranking is worse than random.} Given the true observed state at each
+We see that one-step ranking is worse than random. Given the true observed state at each
 hour from 72 to 167 (256,827 at-risk user-hours, 2,330 adoptions, prevalence 0.91\%),
 the GNN's AP is 0.58\% and its ROC AUC is 0.29. The logistic models are similar (AUC
 0.28). All three were trained on the pre-announcement period, in which early
@@ -522,7 +526,7 @@ have 12-hour RMSE of 24--41 users, while refitted IC and LT have errors of 270--
 IC and LT were fit on a 24-hour window that contained the steepest part of the wave, so
 they select aggressive settings ($p=0.03$; $s=1.0$). Restarted from 2,000+ seeds, they
 then add 1,000--2,000 users in a few steps. This is the closed-world assumption at work: the model has
-no way to represent a wave that is \emph{ending}.
+no way to represent a wave that is ending.
 
 \textbf{The graph adds little.} The Momentum GNN and the Activity-only model are within
 a few users of each other at every origin. At $o=84$ both select epoch~0 and are
@@ -541,13 +545,13 @@ of four origins. A 12-hour win therefore does not imply a 24-hour win.
 observed states at every hour (487,987 user-hours, 2,717 adoptions), both learned
 models track the hourly adoption curve closely. They reproduce the height of the spike
 (about 280 vs.\ 335 adopters per hour) but peak about one hour late, because their
-inputs only describe past hours. The feature set \emph{can} represent the wave once
+inputs only describe past hours. The feature set can represent the wave once
 the wave is in the data. The failure at
 $o=72$ is a forecasting problem, not a representation problem.
 
 \section{Discussion}
 
-\paragraph{Why IC and LT behave as they do.}
+%\paragraph{Why IC and LT behave as they do.}
 Both heuristic models encode a strong causal story: every adoption is triggered by a
 followed account, and spread proceeds round by round at a constant rate. The Higgs
 week violates both assumptions. The surge was triggered by an external event, and
@@ -559,7 +563,7 @@ or threshold fixes that, because the shape is a property of the model class.
 Adding the time-per-step parameter $\Delta$ helps fit, but it rescales the clock
 uniformly and cannot create bursts.
 
-\paragraph{Why the learned models mostly learn momentum.}
+%\paragraph{Why the learned models mostly learn momentum.}
 The hazard models can represent external arrivals, and the residual design keeps them
 anchored to the observed rate. That is why they win after the surge. But the
 dominant signal in the data is that whatever happened in the last few hours tends to
@@ -571,7 +575,7 @@ each user's followees, so true exposure is under-measured. Our one-layer mean
 aggregation is also deliberately simple. A richer graph model on the full graph could
 find more signal.
 
-\paragraph{Why the protocol matters.}
+%\paragraph{Why the protocol matters.}
 Under Protocol~A, IC looks like the best model. Under Protocol~B, it is among the worst
 at three of four origins. The GNN looks good on final size and bad on ranking. These
 are not contradictions. They are different questions (long-run continuation, short-run
@@ -582,7 +586,7 @@ than left to the reader.
 
 \section{Limitations}
 
-This is an exploratory classroom study, and its evidence is narrow:
+Based off of the available data and models, we draw modest but significant conclusions.
 \begin{itemize}
 \item One event, one week, and one primary graph sample. The four origins overlap and
   are not independent replicates. Across graph seeds, the continuation ranking of the
@@ -600,17 +604,29 @@ This is an exploratory classroom study, and its evidence is narrow:
 
 \section{Future Work}
 
-Our original proposal included a third family: \emph{prompted agents}, in which each
+Our original proposal included a third model which focused on prompted agents, where each
 node is simulated by a language model with a persona, in the spirit of generative agents
 \citep{park2023generative}. The repository reserves a folder and protocol for this. The
 plan is to start with 20--50 nodes, a short horizon, and synthetic personas (the dataset
 contains no text or profiles), and to log prompts, model versions, and costs. IC, LT, and
 the GNN would be rerun on the same small graph rather than compared against the
-5,000-user results. Other natural next steps are a continuous-time baseline such as a
+5,000-user results. 
+Recent work suggests a useful middle ground where \citet{zhao2025amplifying}
+keep an Independent Cascade simulator but drive its repost probabilities with a
+content-aware estimator and use LLMs to rewrite posts for greater spread, which points to
+combining LLM-generated content with an interpretable cascade model rather than replacing
+it. Persona design could also be grounded in social roles rather than chosen ad hoc:
+RAIN~\citep{yang2015rain} jointly learns users' roles, such as opinion leaders and
+structural hole spanners, together with the diffusion process, and shows that the role
+of the user who spreads a message, not just how many such users there are, changes who
+reposts next.
+Other natural next steps are a continuous-time baseline such as a
 Hawkes process~\citep{hawkes1971spectra,zhao2015seismic}, which directly models
 self-excitation and decay; repeated graph samples and additional events for real
 uncertainty estimates; and a hybrid that keeps IC's interpretable structure but draws
-edge probabilities and timing from a learned hazard.
+edge probabilities and timing from a learned hazard, similar to learning
+influence and susceptibility embeddings from observed cascades instead of assuming fixed
+edge probabilities~\citep{panagopoulos2020celfie}.
 
 \section{Conclusion}
 
