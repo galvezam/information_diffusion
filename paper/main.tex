@@ -34,8 +34,6 @@ Heuristic Cascades versus a Momentum-Aware Graph Neural Network}
     Matthew Galvez
 }
 \affiliations{
-    Department of Computer Science, Vanderbilt University\\
-    Nashville, Tennessee, USA\\
     CS 4352 Final Project
 }
 
@@ -44,10 +42,10 @@ Heuristic Cascades versus a Momentum-Aware Graph Neural Network}
 \maketitle
 
 \begin{abstract}
-Independent Cascade (IC) and Linear Threshold (LT) models are the standard textbook
-accounts of how information spreads through a social network, but they are rarely
+Independent Cascade (IC) and Linear Threshold (LT) are standard
+models of how information spreads through a social network, but they are rarely
 checked against the timing of a real adoption wave. We build a small, reproducible
-pipeline that does exactly that on the Higgs Twitter dataset, which records the
+pipeline on the Higgs Twitter dataset, which records the
 week surrounding the July~2012 announcement of the Higgs boson. Treating a user's
 first retweet as their adoption and the follower graph as the channel, we compare IC
 and LT against learned hazard models under two leakage-controlled protocols: a
@@ -67,25 +65,24 @@ choice of evaluation protocol changes which model ``wins.''
 \section{Introduction}
 
 Models of information diffusion are used to reason about viral marketing, rumor
-control, and public communication. Two models dominate teaching and much of the
-influence-maximization literature: Independent Cascade (IC), in which every newly
+control, and public communication. In the Independent Cascade (IC) model, every newly
 activated user gets one chance to activate each neighbor~\citep{goldenberg2001talk},
-and Linear Threshold (LT), in which a user activates once enough of their neighbors
+and in the Linear Threshold (LT) model, a user activates once enough of their neighbors
 have~\citep{granovetter1978threshold}. \citet{kempe2003maximizing} made both central by
-showing that their expected spread is submodular. Both are elegant, cheap to
+showing that their expected spread is submodular. Both are easy to understand, cheap to
 simulate, and have one free parameter. Both also assume that all spread happens
-through the network, in discrete rounds that carry no intrinsic notion of time.
+through the network, in discrete rounds that don't carry an intrinsic notion of time.
 
 Real attention does not obviously work this way. News events produce bursts that are
 triggered from outside the network~\citep{crane2008robust,myers2012external}, and many
 users adopt after seeing a story elsewhere rather than from a followed account. Our
-project began from a simple question posed in an earlier homework: \emph{if we fit IC
-and LT to a real adoption record, how well do they forecast what happens next?} We then
-asked two follow-ups: whether a small graph neural network (GNN) can learn a better
+project began from considering whether to fit IC
+and LT to a real adoption record, how well they can forecast what happens next. We then
+considered whether a small graph neural network (GNN) can learn a better
 adoption rule from the same data, and whether that network actually uses the graph.
-
-This paper describes the code we wrote to answer those questions, and why it is
-organized the way it is. Our contributions are:
+%This paper describes the code we wrote to answer those questions, and why it is
+%organized the way it is. 
+Our contributions are:
 \begin{itemize}
 \item A shared data and evaluation contract (graph orientation, adoption labels, hourly
   boundaries, and scoring) that lets heuristic and learned models be compared on
@@ -107,9 +104,9 @@ IC and LT were formalized for influence maximization by \citet{kempe2003maximizi
 Later work estimates per-edge IC probabilities from observed cascades with
 expectation maximization~\citep{saito2008prediction} or frequency
 counts~\citep{goyal2010learning}, or infers the diffusion network itself from infection
-times~\citep{gomezrodriguez2010inferring}. We deliberately use the simplest single-parameter
-variants. They are what students and practitioners usually reach for, and a fair test
-of them should not quietly add per-edge capacity.
+times~\citep{gomezrodriguez2010inferring}. Here, we use the single-parameter
+variant. %They are what students and practitioners usually reach for, and a fair test
+%of them should not quietly add per-edge capacity.
 
 \paragraph{External influence and bursts.}
 \citet{myers2012external} estimated that roughly 29\% of Twitter URL adoptions arrive from
@@ -165,9 +162,13 @@ the record of what \emph{did} happen.
 \paragraph{Graph sample.}
 Simulating 50 stochastic draws per candidate on 15 million edges was unnecessary for a
 classroom study, so we take a 5,000-user sample by randomized breadth-first search
-(seed 42) over the undirected version of the graph. We then keep the directed
-induced subgraph, which has 217,777 edges. Sampling uses topology only and never
-looks at activity labels, so it cannot select users because they retweeted. BFS
+%(seed 42) 
+over the undirected version of the graph. We then keep the directed
+induced subgraph, which has 217,777 edges. 
+%Sampling uses topology only and never
+%looks at activity labels, so it cannot select users because they retweeted. 
+The sampling does not select users based on if they retweeted or not.
+BFS
 favors dense, high-degree neighborhoods~\citep{leskovec2006sampling}, and the code
 labels the sample ``not representative.'' The sparse graph, node ordering, and metadata
 are cached under a signature of the input file and sampling settings.
@@ -192,7 +193,7 @@ protocol.}
 
 \paragraph{Shared evaluation contract.}
 Every model produces an array of simulated cumulative counts shaped
-(runs~$\times$~hourly boundaries). We score the \emph{ensemble mean} against the
+(runs~$\times$~hourly boundaries). We score the ensemble mean against the
 observed cumulative curve using root-mean-square error (RMSE) and mean absolute error
 over held-out boundaries, plus signed final-size error. For the short forecasts we also
 report hourly-increment errors, which expose errors in the shape of the wave that
@@ -220,16 +221,16 @@ the setting with the lowest RMSE over the fitting window. The selected setting i
 re-simulated with 50 fresh draws. Simulation is fully vectorized over the frontier with
 sparse matrices, and every draw has its own seeded generator.
 
-Both models are \emph{closed}: nobody can adopt without an active in-neighbor. We
+Both models are closed, which means that nobody can adopt without an active in-neighbor. We
 therefore report a reachability ceiling, the set of users reachable from the seeds,
 as an absolute bound on what either model can ever produce. Two trivial baselines
-complete the heuristic family. \emph{No growth} holds the initial count fixed.
-\emph{Linear trend} extrapolates the average fitting-window rate.
+complete the heuristic family. No growth holds the initial count fixed.
+Linear trend extrapolates the average fitting-window rate.
 
 \subsection{Protocol A: Week-Long Continuation}
 
 Our first protocol asks how well a model, initialized once, continues the week.
-All users who adopted before hour~24 become seeds. Parameters are fit on
+All users who adopted before hour~24 become seed nodes. Parameters are fit on
 boundaries 25--72, and the models are scored on boundaries 73--168. The simulation is
 never re-seeded with later observations. This is the most demanding test, since the
 announcement surge begins just after the fitting window closes.
@@ -239,7 +240,7 @@ We frame adoption as a discrete-time hazard. For each at-risk (not yet active) u
 at boundary $h$, a model outputs $P(t_v\in[h,h{+}1)\mid\text{state at }h)$. Three
 models share this setup:
 \begin{itemize}
-\item \textbf{Logistic} uses four node features: the user's own state, standardized log
+\item \textbf{Logistic} uses four node features -- the user's own state, standardized log
   in- and out-degree, and elapsed time as a fraction of the fitting window.
 \item \textbf{Exposure logistic} adds the fraction of in-neighbors that are active.
 \item \textbf{GNN} concatenates the four node features with their mean over
@@ -255,11 +256,11 @@ by validation negative log-likelihood (NLL) on $[48,60)$, and fit a single logit
 for calibration on $[60,72)$. The output layer is initialized to zero weights and a
 bias equal to the training adoption rate. Epoch~0 is therefore a constant-rate model
 and is a legal checkpoint. At forecast time each model runs 50 autonomous synchronous
-rollouts in which features are recomputed from the \emph{simulated} state. Unlike IC and
+rollouts in which features are recomputed from the simulated state. Unlike IC and
 LT, these models can activate users with no active neighbors, which represents external
 arrivals.
 
-We also score each model one step ahead on \emph{observed} states for boundaries 72--167,
+We also score each model one step ahead on observed states for boundaries 72--167,
 using average precision (AP), ROC AUC, NLL, and Brier score~\citep{gneiting2007strictly}.
 This diagnostic is reported separately from the rollout scores. It asks whether
 the model ranks the right users even when given the true history.
@@ -267,9 +268,10 @@ the model ranks the right users even when given the true history.
 \subsection{Protocol B: Matched-Origin Short Forecasts}
 
 Protocol~A tests a model's ability to anticipate an exogenous shock it has never seen,
-which is arguably unfair to every model. Protocol~B asks a more operational question:
-\emph{given everything observed up to an origin during the wave, what happens in the
-next 6, 12, or 24 hours?} We use origins $o\in\{72,84,96,108\}$. At each origin every
+which is arguably unfair to every model. Protocol~B considers what occurs in the next 6, 12, or 24 hours, given everything observed up to an origin during the wave.
+%, what happens in the
+%next 6, 12, or 24 hours 
+We use origins $o\in\{72,84,96,108\}$. At each origin every
 model is refit only on data before $o$, initialized from the same observed state, and
 rolled out autonomously (50 draws) without later observations.
 
