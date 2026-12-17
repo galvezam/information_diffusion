@@ -1,5 +1,11 @@
 # Higgs diffusion experiments
 
+The [final report](final_paper/main.pdf) covers the original continuation,
+matched-origin forecasts and the cascade notebook. The [class presentation](Diffusion%20Project%20Presentation%20Final.pptx)
+uses the separate [microscopic experiments](experiments/microscopic/README.md).
+Its hour-72 forecast restarts with 434 observed adopters. Protocol A instead
+continues from the 47 observed before hour 24. These are distinct experiments.
+
 Explore each experiment in its own folder. Reports embed their figures and can be
 opened locally without installing anything.
 
@@ -80,7 +86,8 @@ empty. These are exploratory results from a previously inspected week.
 
 ```text
 experiments/heuristic/       IC/LT notebook, models, tuning, runner, report, benchmark
-experiments/gnn/             Learned-model experiment
+experiments/gnn/             Original continuation and matched-origin forecasts
+experiments/microscopic/     Presentation restart, log-count models and controls
 experiments/prompted_agents/ Prompted-agent experiment
 experiments/synthesis/       Cross-family comparison experiment
 diffusion/data.py           Shared graph sampling and adoption labels

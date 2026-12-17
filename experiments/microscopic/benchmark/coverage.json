@@ -1,0 +1,35 @@
+[
+  {
+    "graph_seed": 42,
+    "edges": 217777,
+    "observed_adopters": 2764,
+    "train_adopters": 387,
+    "train_hourly_max": 23,
+    "test_hourly_max": 335,
+    "mean_retained_incoming_fraction": 0.47553969615149616,
+    "edge_retention": 0.40664556666573304,
+    "first_rt_target_outside_sample_fraction": 0.4721418234442836
+  },
+  {
+    "graph_seed": 7,
+    "edges": 22754,
+    "observed_adopters": 2988,
+    "train_adopters": 279,
+    "train_hourly_max": 20,
+    "test_hourly_max": 223,
+    "mean_retained_incoming_fraction": 0.153536477127866,
+    "edge_retention": 0.09847615997507152,
+    "first_rt_target_outside_sample_fraction": 0.8420348058902276
+  },
+  {
+    "graph_seed": 21,
+    "edges": 64449,
+    "observed_adopters": 3011,
+    "train_adopters": 343,
+    "train_hourly_max": 25,
+    "test_hourly_max": 286,
+    "mean_retained_incoming_fraction": 0.2605326879307493,
+    "edge_retention": 0.1976599398883641,
+    "first_rt_target_outside_sample_fraction": 0.7130521421454666
+  }
+]
