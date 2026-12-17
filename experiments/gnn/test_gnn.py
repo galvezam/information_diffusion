@@ -10,7 +10,7 @@ import torch
 
 from experiments.gnn.experiment import run_experiment
 from experiments.gnn.models import AdoptionModel, Features, ensemble, transition
-from experiments.gnn.training import classification_metrics
+from experiments.gnn.training import classification_metrics, one_step
 from experiments.gnn.artifacts import load_heuristic_reference
 
 
@@ -71,6 +71,17 @@ class GNNTests(unittest.TestCase):
         metrics, _ = classification_metrics([0, 1], [.1, .9])
         self.assertEqual(metrics['average_precision'], 1)
         self.assertEqual(metrics['roc_auc'], 1)
+
+    def test_within_hour_auc_excludes_hours_without_both_classes(self):
+        model = AdoptionModel("Logistic", .1)
+        with torch.no_grad():
+            model.network.weight[0, 3] = 5
+        scores, _, _, hourly = one_step(model, Features(self.graph),
+                                        np.array([24.5, np.inf, np.inf]), [24, 25])
+        self.assertEqual(scores["evaluable_hours"], 1)
+        self.assertEqual(scores["mean_within_hour_auc"], .5)
+        self.assertTrue(np.isnan(hourly.within_hour_auc.iloc[1]))
+        self.assertLess(scores["roc_auc"], .5)
 
     def test_invalid_splits(self):
         with self.assertRaises(ValueError):

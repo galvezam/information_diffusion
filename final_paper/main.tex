@@ -16,6 +16,10 @@
 \usepackage{amsmath}
 \usepackage{amssymb}
 \usepackage{booktabs}
+% Read generated table rows without inserting a cell before the bottom rule.
+\makeatletter
+\let\inputrows\@@input
+\makeatother
 \usepackage{algorithm}
 \usepackage{algorithmic}
 \pdfinfo{
@@ -42,29 +46,25 @@ Heuristic Cascades versus a Momentum-Aware Graph Neural Network}
 \maketitle
 
 \begin{abstract}
-Independent Cascade (IC) and Linear Threshold (LT) are standard
-models of how information spreads through a social network, but they are rarely
-checked against the timing of a real adoption wave. We build a small, reproducible
-pipeline on the Higgs Twitter dataset, which records the
-week surrounding the July~2012 announcement of the Higgs boson. Treating a user's
-first retweet as their adoption and the follower graph as the channel, we compare IC
-and LT against learned hazard models under two leakage-controlled protocols: a
-week-long autonomous continuation from hour~24, and short (6--24 hour) forecasts
-issued from four matched origins during the wave. In the continuation, a calibrated
-IC model has the lowest held-out cumulative error (793 users RMSE), while a one-layer
-graph neural network (GNN) lands closest on final size but ranks individual adopters
-worse than chance. In the matched-origin forecasts, a momentum-aware GNN that learns a
-bounded correction to a recent-rate hazard reduces 12-hour error by an order of
-magnitude relative to refitted IC and LT at three of four origins, yet it is nearly
-indistinguishable from an activity-only model without the graph. No model anticipates
-the initial surge. A third, cascade-level audit extends the comparison to the Reddit
-hyperlink network and MemeTracker. There, calibrated IC and LT reproduce the
-cascade-size distribution on all three datasets, but round-based simulation misses
-how quickly real cascades reach half their size, and a graph convolutional network
-predicts which users adopt (ROC AUC 0.88 on Higgs, 0.92 on Reddit) without ranking
-seeds better than PageRank. Our main conclusion is that, for this event, crowd-level momentum
-explains far more of the adoption curve than local network exposure, and that the
-choice of evaluation protocol changes which model ``wins.''
+The July 2012 Higgs announcement produced a sudden wave of first retweets.
+We compared Independent Cascade (IC), Linear Threshold (LT), and learned
+adoption models on a 5,000-user sample of the Twitter follower network.
+The best forecast depended on when we supplied the observed state. With a
+single initialization at hour 24, IC had the lowest cumulative error over
+hours 73--168 (793 users RMSE). Restarting at hour 72 with all observed
+adopters gave LT the lowest error (427 users). No model anticipated the
+surge. A momentum-aware graph neural network (GNN) outperformed both refitted
+heuristics on 12-hour forecasts at three of four origins, but a model using
+only population activity matched or improved on it at all four. In a separate
+post-surge comparison, neighbor messages improved on a degree-aware neural
+baseline in two of nine runs. We also reconstructed individual cascades on
+Higgs, Reddit, and MemeTracker. LT matched the size distribution more
+closely than IC on all three, though 41--65\% of LT runs stopped at
+the seed. A graph convolutional network ranked additional adopters
+well within sampled neighborhoods (AUC 0.903 on Higgs and 0.926 on Reddit). These experiments show why a
+forecast comparison must specify its starting state, its horizon, and which
+outcomes count.
+
 \end{abstract}
 
 \section{Introduction}
@@ -75,34 +75,26 @@ activated user gets one chance to activate each neighbor~\citep{goldenberg2001ta
 and in the Linear Threshold (LT) model, a user activates once enough of their neighbors
 have~\citep{granovetter1978threshold}. \citet{kempe2003maximizing} made both central by
 showing that their expected spread is submodular. Both are easy to understand, cheap to
-simulate, and have one free parameter. Both also assume that all spread happens
+simulate, and in our implementation have one transmission parameter. Both also assume that all spread happens
 through the network, in discrete rounds that don't carry an intrinsic notion of time.
 
 Real attention does not obviously work this way. News events produce bursts that are
 triggered from outside the network~\citep{crane2008robust,myers2012external}, and many
-users adopt after seeing a story elsewhere rather than from a followed account. Our
-project began from considering whether to fit IC
-and LT to a real adoption record, how well they can forecast what happens next. We then
+users adopt after seeing a story elsewhere rather than from a followed account. We asked how well IC and LT forecast future adoption after fitting an early segment of a real adoption curve. We then
 considered whether a small graph neural network (GNN) can learn a better
-adoption rule from the same data, and whether that network actually uses the graph.
+adoption rule from the same data, and whether its predictions benefit from neighbor information.
 Finally, we asked whether the answers hold beyond one event, by repeating a
 cascade-level version of the comparison on two other SNAP datasets with very different
 nodes and channels: subreddits linking to subreddits, and news sites quoting each other.
-%This paper describes the code we wrote to answer those questions, and why it is
-%organized the way it is. 
-Our contributions are:
+We make four contributions.
+
 \begin{itemize}
-\item A shared data and evaluation contract (graph orientation, adoption labels, hourly
-  boundaries, and scoring) that lets heuristic and learned models be compared on
-  identical inputs (\emph{Data and Problem Setup}).
-\item Two explicit forecasting protocols, a week-long continuation and
-  short matched-origin forecasts, with safeguards against temporal leakage that
-  are enforced by unit tests (\emph{Methods}).
+\item A shared forecasting setup (graph orientation, adoption labels, hourly
+  boundaries, and scoring) that lets us compare aggregate forecasts at common boundaries (\emph{Data and Problem Setup}).
+\item Two forecasting protocols (continuation and matched origins), plus restart and neighbor-control experiments from the class presentation (\emph{Methods}).
 \item A momentum-aware GNN that predicts a bounded residual on top of a recent-rate
   hazard, so that ``no learning'' remains a well-defined, competitive fallback.
-\item An empirical comparison showing that the ranking of models depends on the
-  protocol, and that graph features add little over crowd-level activity for this event
-  (\emph{Results} and \emph{Discussion}).
+
 \item A cascade-level audit of IC, LT, and a graph convolutional network on Higgs,
   Reddit, and MemeTracker that separates matching the cascade-size law from predicting
   timing, adopters, and seed reach (\emph{Protocol C}).
@@ -115,9 +107,7 @@ IC and LT were formalized for influence maximization by \citet{kempe2003maximizi
 Later work estimates per-edge IC probabilities from observed cascades with
 expectation maximization~\citep{saito2008prediction} or frequency
 counts~\citep{goyal2010learning}, or infers the diffusion network itself from infection
-times~\citep{gomezrodriguez2010inferring}. Here, we use the single-parameter
-variant. %They are what students and practitioners usually reach for, and a fair test
-%of them should not quietly add per-edge capacity.
+times~\citep{gomezrodriguez2010inferring}. Here, we use the single-parameter variant for each transmission rule.
 
 \paragraph{External influence and bursts.}
 \citet{myers2012external} estimated that roughly 29\% of Twitter URL adoptions arrive from
@@ -135,7 +125,7 @@ without adopting a full point-process model.
 \citet{cheng2014cascades} showed that cascade growth is partially predictable from early
 temporal and structural features, with temporal features the most informative.
 Deep models such as DeepCas~\citep{li2017deepcas} and DeepInf~\citep{qiu2018deepinf} learn
-from cascade paths or ego networks. Our GNN is a minimal message-passing
+from cascade paths or ego networks. Our single-layer GNN is a minimal message-passing
 network~\citep{gilmer2017neural} with GraphSAGE-style mean
 aggregation~\citep{hamilton2017inductive}. It is small enough that its behavior can be
 inspected directly.
@@ -152,7 +142,7 @@ phrases as they move between news sites and blogs.
 \section{Data and Problem Setup}
 
 \paragraph{Raw data.}
-We use two SNAP files: the follower graph (456,626 users; 14,855,842 directed edges)
+For the aggregate forecasts we use two SNAP files, the follower graph (456,626 users and 14,855,842 directed edges)
 and the timestamped activity log of retweets (RT), mentions, and replies. All
 timestamps are converted to hours since 00:00~UTC on 1~July~2012, and the loader
 rejects any event outside the 168-hour window.
@@ -161,29 +151,22 @@ rejects any event outside the 168-hour window.
 A raw follower edge $A\to B$ means $A$ follows $B$, so information flows from $B$ to
 $A$. We reverse every edge once, in a single function, so that $\mathbf{A}_{uv}=1$
 always means ``$u$ can influence $v$.'' Incoming messages are aggregated with
-$\mathbf{A}^{\top}$. Getting this direction wrong silently swaps influencers and
-audiences, so it is covered by a unit test.
+$\mathbf{A}^{\top}$. Unit tests check the direction of incoming messages on small graphs.
 
 \paragraph{Adoption label.}
 A user adopts at the time of their first retweet in the week. Being retweeted
 is not an adoption. At an integer hourly boundary $h$, a user is active if their first
-RT time $t_v<h$, and the one-hour label at $h$ is $t_v\in[h,h{+}1)$. Every count and
-feature uses these half-open intervals, so no feature at $h$ can see an event at $h$.
-Retweet edges are never used as diffusion edges. The follower graph is treated as the
+RT time $t_v<h$, and the one-hour label at $h$ is $t_v\in[h,h{+}1)$. Forecast counts and features use these half-open intervals, so no feature at $h$ can see an event at $h$.
+In these forecasts, retweet edges serve only to define the adoption labels. The follower graph is treated as the
 channel along which information could travel, and the retweet log is treated as
 the record of what did happen.
 
 \paragraph{Graph sample.}
-Simulating 50 stochastic draws per candidate on 15 million edges was unnecessary for a
-classroom study, so we take a 5,000-user sample by randomized breadth-first search
-%(seed 42) 
-over the undirected version of the graph. We then keep the directed
-induced subgraph, which has 217,777 edges. 
-%Sampling uses topology only and never
-%looks at activity labels, so it cannot select users because they retweeted. 
-The sampling does not select users based on if they retweeted or not.
-BFS
-favors dense, high-degree neighborhoods~\citep{leskovec2006sampling}, and the code
+We sample 5,000 users by randomized breadth-first search (BFS, seed 42)
+on the undirected graph and keep the 217,777 directed edges between them.
+We sample using topology alone.
+
+BFS favors dense, high-degree neighborhoods~\citep{leskovec2006sampling}, and the code
 labels the sample ``not representative.'' The sparse graph, node ordering, and metadata
 are cached under a signature of the input file and sampling settings.
 
@@ -206,19 +189,17 @@ protocol.}
 \end{figure*}
 
 \paragraph{Shared evaluation contract.}
-Every model produces an array of simulated cumulative counts shaped
+For aggregate forecasts each stochastic model produces cumulative counts shaped
 (runs~$\times$~hourly boundaries). We score the ensemble mean against the
 observed cumulative curve using root-mean-square error (RMSE) and mean absolute error
-over held-out boundaries, plus signed final-size error. For the short forecasts we also
-report hourly-increment errors, which expose errors in the shape of the wave that
-cumulative error can hide. The 10th--90th percentile bands describe simulation
+over held-out boundaries, plus signed final-size error. We also compute hourly-increment errors to assess the shape of the wave. The 10th--90th percentile bands describe simulation
 randomness only, not parameter or sampling uncertainty.
 
 \section{Methods}
 
 \subsection{Heuristic Models: IC and LT}
 
-Both models are synchronous and progressive, once active, a user stays active.
+Both models update synchronously. Once active, a user stays active.
 \begin{itemize}
 \item \textbf{IC.} Each user activated in the previous step makes one attempt along
   each outgoing edge, succeeding with probability $p$.
@@ -227,8 +208,7 @@ Both models are synchronous and progressive, once active, a user stays active.
   weights sum to at most one. $v$ activates when $s\cdot(\text{active in-neighbors})/d^{\text{in}}_v\ge\theta_v$
   and at least one in-neighbor is active.
 \end{itemize}
-Neither model has a clock, so we add a second parameter: the number of hours one step
-represents, $\Delta\in\{1,3,6,12\}$. The parameter grids are
+We add a second parameter for the hours per simulation step, $\Delta\in\{1,3,6,12\}$. The parameter grids are
 $p\in\{0,.001,.003,.01,.03,.1,.3,1\}$ and $s\in\{0,.05,.1,.2,.4,.6,.8,1\}$. For each
 $(\text{model},\text{parameter},\Delta)$ we run 10 draws, take the mean curve, and pick
 the setting with the lowest RMSE over the fitting window. The selected setting is then
@@ -236,8 +216,7 @@ re-simulated with 50 fresh draws. Simulation is fully vectorized over the fronti
 sparse matrices, and every draw has its own seeded generator.
 
 Both models are closed, which means that nobody can adopt without an active in-neighbor. We
-therefore report a reachability ceiling, the set of users reachable from the seeds,
-as an absolute bound on what either model can ever produce. Two trivial baselines
+therefore compute the number of users reachable from the seeds as an upper bound. In Protocol A, 4,959 users are reachable, including all but two observed adopters. Two trivial baselines
 complete the heuristic family. No growth holds the initial count fixed.
 Linear trend extrapolates the average fitting-window rate.
 
@@ -251,8 +230,7 @@ announcement surge begins just after the fitting window closes.
 
 \paragraph{Learned continuation models.}
 We frame adoption as a discrete-time hazard. For each at-risk (not yet active) user $v$
-at boundary $h$, a model outputs $P(t_v\in[h,h{+}1)\mid\text{state at }h)$. Three
-models share this setup:
+at boundary $h$, a model outputs $P(t_v\in[h,h{+}1)\mid\text{state at }h)$. Three models share this setup.
 \begin{itemize}
 \item \textbf{Logistic} uses four node features -- the user's own state, standardized log
   in- and out-degree, and elapsed time as a fraction of the fitting window.
@@ -263,12 +241,11 @@ models share this setup:
   sparse product, $\mathbf{D}^{-1}\mathbf{A}^{\top}\mathbf{x}$, computed in SciPy, and
   PyTorch~\citep{paszke2019pytorch} learns only the transformation.
 \end{itemize}
-Training uses only at-risk user-hours with unweighted binary cross-entropy. The
-fitting window is split chronologically: train on $[24,48)$, select an epoch and
+Training uses only at-risk user-hours with unweighted binary cross-entropy. We train on $[24,48)$, select an epoch and
 weight decay ($\{0, 10^{-3}\}$, up to 100 full-batch Adam~\citep{kingma2015adam} epochs)
 by validation negative log-likelihood (NLL) on $[48,60)$, and fit a single logit offset
 for calibration on $[60,72)$. The output layer is initialized to zero weights and a
-bias equal to the training adoption rate. Epoch~0 is therefore a constant-rate model
+bias equal to the log-odds of the training adoption rate. Epoch~0 is therefore a constant-rate model
 and is a legal checkpoint. At forecast time each model runs 50 autonomous synchronous
 rollouts in which features are recomputed from the simulated state. Unlike IC and
 LT, these models can activate users with no active neighbors, which represents external
@@ -276,15 +253,13 @@ arrivals.
 
 We also score each model one step ahead on observed states for boundaries 72--167,
 using average precision (AP), ROC AUC, NLL, and Brier score~\citep{gneiting2007strictly}.
-This diagnostic is reported separately from the rollout scores. It asks whether
-the model ranks the right users even when given the true history.
+This diagnostic is reported separately from the rollout scores. Pooled metrics compare users across different hours. We also compute the mean AUC across hours containing both classes to measure discrimination between users facing the same hour.
 
 \subsection{Protocol B: Matched-Origin Short Forecasts}
 
-Protocol~A tests a model's ability to anticipate an exogenous shock it has never seen,
-which is arguably unfair to every model. Protocol~B considers what occurs in the next 6, 12, or 24 hours, given everything observed up to an origin during the wave.
-%, what happens in the
-%next 6, 12, or 24 hours 
+Protocol~B asks how many users will adopt over the next 6, 12, or 24 hours
+given the entire history observed at the forecast origin.
+
 We use origins $o\in\{72,84,96,108\}$. At each origin every
 model is refit only on data before $o$, initialized from the same observed state, and
 rolled out autonomously (50 draws) without later observations.
@@ -294,35 +269,31 @@ The learned models in Protocol~B receive features computed only from first-adopt
 times censored at the current boundary, over half-open windows $[h-w,h)$ with
 $w\in\{1,3,6\}$:
 \begin{itemize}
-\item \emph{Six global features:} the log new-adopter rate over the last 1, 3, and 6
-  hours; two momentum ratios ($\log$ of the 1h/3h rate ratio and of the most recent
-  3h over the previous 3h, each smoothed by $+0.5$); and the fraction already active.
+\item \emph{Six global features:} $\log(1+r_w)/4$ for hourly rates over 1, 3, and 6 hours, two momentum ratios ($\log$ of the 1h/3h rate ratio and of the most recent
+  3h over the previous 3h, with $0.5$ added to each rate and each log ratio divided by two), and the fraction already active.
 \item \emph{Two node features:} standardized log in- and out-degree.
 \item \emph{Six neighbor-mean messages:} the fraction of in-neighbors that are active
-  and that adopted in the last 1, 3, and 6 hours, plus the mean neighbor degrees.
+  and that adopted in the last 1, 3, and 6 hours, plus the mean standardized log degrees of neighbors.
 \end{itemize}
 The Activity-only model sees just the six global features. The Momentum
 GNN sees all 14. Message passing for all runs and all four state channels is one sparse
 matrix multiplication per hour.
 
 \paragraph{Residual hazard.}
-Rather than learning a hazard from scratch, both models learn a bounded correction to a
-deterministic, history-only base hazard:
+Both models learn a bounded correction to a
+deterministic base hazard computed from prior activity.
 \begin{align}
-b(h) &= \mathrm{clip}\!\left(\frac{\bar r_3(h)+0.5}{\max(N_{\text{inactive}}(h),1)},\,10^{-6},\,1-10^{-6}\right),\\
+b(h) &= \mathrm{clip}\!\left(\frac{r_3(h)+0.5}{\max(N_{\text{inactive}}(h),1)},\,10^{-6},\,1-10^{-6}\right),\\
 P_v(h) &= \sig\!\big(\logit\,b(h) + 2\tanh f_\theta(\mathbf{x}_v(h))\big),
 \end{align}
-where $\bar r_3$ is the mean hourly adopter count over the last three hours and
+where $r_w$ is the mean hourly adopter count over a window of $w$ hours, and
 $f_\theta$ is a 16-unit ReLU MLP whose final layer is initialized to zero. The
 $\tanh$ bound limits the network to multiplying the base odds by a factor between
-$e^{-2}\approx0.14$ and $e^{2}\approx7.4$. This design has three consequences. First,
-epoch~0 is exactly a moving recent-rate hazard, so selecting zero epochs is a sensible,
-competitive outcome rather than a failure. Second, a few hundred positive
-examples cannot push predictions to absurd rates. Third, the comparison between
-Activity-only and Momentum GNN isolates what the graph contributes on top of
-the same crowd signal.
+$e^{-2}\approx0.14$ and $e^{2}\approx7.4$. At epoch zero this is a moving recent-rate hazard. Selecting zero
+epochs preserves that rule. Comparing the two learned models measures
+the combined effect of adding degree features and neighbor messages.
 
-\paragraph{Fitting without peeking.}
+\paragraph{Checkpoint selection.}
 Training examples are at-risk user-hours from hour~24 to $o-6$, and the last six
 pre-origin hours are a validation block. We evaluate checkpoints at epochs
 $\{0,8,16,32,64\}$ (full-batch Adam, learning rate $0.01$, weight decay $10^{-3}$), pick
@@ -337,7 +308,7 @@ at-risk users. Unlike the neural base hazard, this rate does not update during t
 rollout. IC and LT are refit on the previous 24 hours of the cumulative curve,
 seeded with users active at $o-24$. They are then reinitialized at the origin,
 with every observed adopter as a seed. For IC this gives every past adopter a fresh
-round of attempts, a restart approximation we flag rather than hide.
+round of attempts.
 
 \begin{algorithm}[t]
 \caption{Autonomous rollout from origin $o$ (Protocol B)}
@@ -392,37 +363,62 @@ to 167 (128 epochs) and scored with observed states refreshed every hour. This s
 what the feature set can represent. It is labeled in-sample everywhere it appears and
 is never mixed with forecast scores.
 
+\subsection{Restart and Neighbor Controls}
+
+The class presentation used two additional forecasts. For the first,
+we fit IC and LT on the same early curve as in Protocol A, then restart
+both at hour 72 with all observed adopters. A separate neural model
+predicts next-hour adoption from six inputs: adoption status, adoption
+in the previous hour, standardized log in- and out-degree, and the
+population fractions active and newly active in the previous hour.
+The MLP uses these six features. The GNN adds incoming means of the first
+four features. Both use 16 hidden ReLU units. A shuffled GNN permutes
+message sources before aggregation. This control preserves the number of
+incoming messages while disrupting sender identity.
+
+We select a checkpoint on the last 12 pre-origin hours by binary
+cross-entropy and refit on hours 24--71. We pool 50 draws from each of
+three training seeds (42, 43, 44) before scoring the mean curve.
+The second forecast starts at hour 96 and runs for 24 hours. We use
+standardized log counts for recent population activity and incoming
+adoption counts, and select checkpoints by autonomous validation RMSE.
+IC and LT fit the curve from hour 24 through 96. We score each
+30-draw ensemble separately and average the nine errors across graph
+seeds 42, 7, 21 and the same three training seeds. The recent-rate control
+extrapolates the previous three-hour rate deterministically.
+
 \subsection{Protocol C: Cascade-Level Audit on Three Datasets}
 
-Protocols A and B score one aggregate adoption curve. Our third protocol instead
-reconstructs many individual cascades and asks whether IC and LT, simulated from each
-cascade's seed, reproduce their size, depth, and speed. It also asks whether a learned
-model can predict which users adopt. This audit is implemented in a separate notebook
-with one global seed (4352), and every reported number is serialized to a results file.
+This retrospective analysis uses reconstructed cascades and separate
+graphs. We ask how often a seed generates any further spread, how the
+distribution of sizes and normalized growth curves compares with the
+observations, and which other users appear in each cascade. The notebook
+uses random seed 4352 and exports summary statistics with the figures.
 
 \paragraph{Cascades and substrates.}
 Table~\ref{tab:datasets} summarizes the three datasets.
 \begin{itemize}
 \item \textbf{Higgs.} A retweet of $B$ by $A$ at time $t$ means information flowed
-  $B\to A$. Each user's adoption time is their first appearance as a retweeter, their
-  parent is the user they retweeted, and following parents to a root gives a cascade
+  $B\to A$. We process retweets in time order. An unseen target becomes a root
+  at that timestamp. A previously unseen retweeter joins the target's tree.
+  Each account keeps its first assigned role, so a root and its first child
+  can share a timestamp. Following parent links gives a cascade
   forest of 11,266 cascades with at least three users. The substrate is the follower
   graph induced on the 50,000 most active users, with edges reversed as in Protocols A
   and B. 2,272 cascades (20.2\%) survive projection onto this subgraph. Unlike the BFS
   sample, this subgraph is selected by activity, so it keeps the dense, active core of
   the network.
-\item \textbf{Reddit.} We stream a 120\,MB time prefix of the hyperlink log (114,706
+\item \textbf{Reddit.} We stream a 120\,MiB byte prefix of the hyperlink log (114,706
   links among 18,816 subreddits). Subreddits can be reactivated, so an event $u\to v$
   continues $u$'s cascade only if $u$ was itself activated within the last $W$ hours,
-  and otherwise opens a new cascade. We use $W=48$; the median cascade size is 3 for
-  every $W$ from 12 to 96. The substrate is the link graph among the 8,000 most
+  and otherwise opens a new cascade. We use $W=48$. The median cascade size is 3 for
+  $W\in\{12,24,48,96\}$ hours. The substrate is the link graph among the 8,000 most
   linked subreddits.
-\item \textbf{MemeTracker.} We stream a 45\,MB prefix of the March~2009 dump (207,134
+\item \textbf{MemeTracker.} We stream a 45\,MiB prefix of the March~2009 dump (207,134
   posts). A phrase's cascade is the time-ordered sequence of the first posts that quote
   it from distinct domains. The substrate has an edge from a linked domain to the
-  domain that links to it, restricted to the 6,000 most frequent domains. Each adopter's
-  parent is the most recent earlier adopter with an edge to it, which is the heuristic
-  behind NetInf-style reconstruction~\citep{gomezrodriguez2010inferring}.
+  domain that links to it, restricted to the 6,000 most frequent domains. We use the timestamp of the first retained domain as time zero.
+
 \end{itemize}
 
 \begin{table}[t]
@@ -435,21 +431,20 @@ Dataset & Nodes & Edges & Cascades & Median \\
  & & & & size \\
 \midrule
 Higgs Twitter      & 50,000 & 1,803,853 & 2,272  & 4 \\
-Reddit hyperlinks  & 8,000  & 49,703    & 16,579 & 3 \\
+Reddit hyperlinks  & 8,000  & 49,703    & 16,254 & 3 \\
 MemeTracker        & 6,000  & 6,064     & 3,227  & 4 \\
 \bottomrule
 \end{tabular}
 \caption{Substrates and projected cascades (size $\ge 3$) for Protocol C. Reddit and
-MemeTracker use time prefixes of the raw files.}
+MemeTracker use byte prefixes of the raw files.}
 \label{tab:datasets}
 \end{table}
 
 \paragraph{IC and LT variants.}
 IC is the same uniform-$p$ model as before. LT uses edge weights $1/d^{\text{in}}_v$ and
 thresholds $\theta_v\sim U(0,\tau)$, so $\tau=1$ is the textbook model and $\tau>1$ makes
-a fraction $1-1/\tau$ of users unable to activate. Both models return a round index per
-user, so a simulated cascade has a size, a depth, and an adoption curve, just like an
-observed one.
+a fraction $1-1/\tau$ of non-seeds unable to activate in expectation. Both models return a round index per
+user, which gives a simulated size and adoption curve.
 
 \paragraph{Calibration and metrics.}
 Cascade sizes are heavy-tailed, so we calibrate to the whole distribution rather than to
@@ -457,74 +452,71 @@ its mean. For each candidate $p\in\{0.002,\dots,0.25\}$ (12 values) or
 $\tau\in\{0.05,\dots,2\}$ (10 values), we simulate from the seeds of a fixed subsample of
 cascades (100 on Higgs, 80 elsewhere) and pick the value that minimizes the
 1-Wasserstein distance between observed and simulated $\log_{10}$ sizes,
-$W_1(\log S)$. The selected models are then simulated twice from each of 300 (Higgs) or
-250 held-out evaluation seeds and scored with:
-\begin{itemize}
-\item $W_1(\log S)$ and the Kolmogorov--Smirnov statistic on log size;
-\item $\Delta t_{50}$, the difference between simulated and observed medians of $t_{50}$,
-  the fraction of a cascade's duration needed to reach half its final size;
-\item curve $L_1$, the mean absolute gap between average normalized adoption curves;
-\item $\rho$, the Spearman correlation between simulated and observed size per seed.
-\end{itemize}
-Confidence intervals use 200 bootstrap resamples over cascades. The median $t_{50}$ of a
-small round-based cascade can only take a few values (a 4-user, 2-round cascade has
-$t_{50}\in\{0,0.5,1\}$), so we treat curve $L_1$ as the primary speed statistic and report
-$\Delta t_{50}$ alongside it.
+$W_1(\log S)$. The calibration samples use three draws per cascade on Higgs and
+two elsewhere. We remove the calibration cascade IDs before sampling
+300 Higgs cascades and 250 cascades each from Reddit and MemeTracker for evaluation.
+For every observed root we run each model twice, retaining both draws
+even when the seed is the only active node.
+
+We measure $W_1$ and the Kolmogorov--Smirnov statistic (KS) on log size.
+For rank correlation $\rho$ we pair each observed cascade with the mean
+of its two simulated sizes, keeping distinct cascades with the same root
+separate. We normalize each cascade's elapsed time by its own duration.
+Our principal measure of growth shape is the mean absolute difference
+between the average normalized curves on a 21-point grid (curve $L_1$).
+We also compute $\Delta t_{50}$, simulated minus observed median fraction
+of the lifetime needed for half the nodes to adopt. The seed counts toward
+the total. A zero-duration cascade is complete at time zero. These
+conventions make the statistics sensitive to failures to spread.
+We bootstrap 200 samples of observed cascades, keeping both draws with
+each sampled cascade. Intervals condition on the selected parameters.
 
 \paragraph{Cascade-level GNN.}
-For a cascade with seed $s$, the learned model predicts each user's probability of
-adopting in that cascade. To keep training on a CPU feasible, each example is the
-seed's 2-hop out-neighborhood, capped at 1,500 users (hop~1 is always complete).
-Every non-adopter inside it is a negative. Node inputs are six standardized structural
-features (log in- and out-degree, log PageRank~\citep{page1999pagerank}, log two-hop
-reach, mean out-neighbor degree, and in/out balance), a seed indicator, the hop
-distance, and local in- and out-degree inside the subgraph. A 3-layer graph
-convolutional network~\citep{kipf2017semi} (64 hidden units, residual connections,
-LayerNorm, dropout 0.25) is trained for 70 epochs with a positive-weighted loss.
-Dropout stays on at inference for 40 Monte Carlo passes~\citep{gal2016dropout}, and a
-single Platt-scaling layer~\citep{platt1999probabilistic} fit on validation cascades
-calibrates its probabilities. Splits are by cascade, never by user.
+After excluding calibration cascades, we shuffle cascades of size at
+least four and take up to 600 per dataset. We sample the seed's outgoing
+two-hop neighborhood in breadth-first order, sampling within a hop
+when the 1,500-node budget runs out. We measure the fraction of non-seed
+adopters covered before excluding neighborhoods with fewer than eight
+nodes. We keep neighborhoods with no additional adopters. We split by
+cascade into approximately 70\% training, 15\% validation and 15\% testing.
+Users may appear in several cascades. The seed remains an input and is
+excluded from the loss and all node scores.
 
-An earlier version added every observed adopter to the subgraph so that no positive
-was lost. That leaked the label, since a user present only because they adopted is
-trivially positive, and it pushed held-out AUC to 0.998 on the sparsest substrate. The
-receptive field is now defined by the substrate alone, and we report the fraction of
-true adopters it covers instead.
+Each node has six standardized features derived from degrees, PageRank
+\citep{page1999pagerank}, the sum and mean of its out-neighbors' out-degrees,
+and its in-degree share. We add a seed indicator, hop distance and two
+local log degrees. Three graph convolutional layers~\citep{kipf2017semi}
+use a symmetrized adjacency, 64 hidden units, residual connections,
+LayerNorm and dropout of 0.25. The positive weight is the training
+negative-to-positive ratio capped at 50. We select the best validation
+AUC over up to 70 epochs. We average 40 dropout passes~\citep{gal2016dropout}
+on Higgs and 20 on Reddit. On Higgs we additionally fit Platt
+scaling~\citep{platt1999probabilistic} on validation predictions.
+We skip training when mean coverage falls below 25\% or fewer than 40
+neighborhoods qualify.
 
 \paragraph{Baselines and downstream tests.}
-IC and LT answer the same node-level question by Monte Carlo: simulate 60 times from the
-seed and use each user's activation frequency. Degree and PageRank are structure-only
-controls. We report ROC AUC, average precision (AP), Brier score, and expected
-calibration error (ECE)~\citep{guo2017calibration}. Two downstream tests follow. Seed
-ranking correlates the GNN's expected cascade size,
-$\hat S_c=\sum_v\hat p^c_v$, with observed size. Influence maximization compares
-greedy seed selection ($k=6$ from 200 candidates) using Monte Carlo IC spread against
-the same greedy procedure using the GNN as a surrogate.
+On Higgs, IC and LT estimate each candidate's activation frequency over
+60 runs. In-degree and PageRank supply rank-based controls. We compute
+ROC AUC, average precision, Brier score and expected calibration error
+(ECE)~\citep{guo2017calibration}. For seed ranking we sum predicted
+non-seed probabilities and add one for the seed. We score raw and calibrated
+probabilities separately. IC and LT use the mean of 12 full-graph runs
+for this comparison. We also compare greedy selection of six seeds from
+the 200 users with highest out-degree. Greedy selection uses either 60 IC simulations per candidate per round or a single GNN pass per candidate reused across rounds. We evaluate each selected set with 120 IC simulations.
 
-\subsection{Engineering for Honest Comparison}
+\subsection{Forecasting Safeguards}
 
-Several design choices exist mainly to prevent the classic failure of temporal
-forecasting experiments: leakage of future information into fitting or
-selection~\citep{kaufman2012leakage}.
-\begin{itemize}
-\item Labels after the fitting cutoff are replaced by $+\infty$ (``not yet adopted'')
-  before any fitting routine is called.
-\item The rollout functions take no label argument, so they cannot be fed true
-  future states.
-\item Unit tests perturb post-origin labels and assert that fitted weights and
-  forecasts are bit-for-bit unchanged. Other tests check window boundaries, edge
-  direction, that a zero residual reproduces the base hazard, and that simulated
-  windows use synthetic adoptions.
-\item Each run writes a manifest with SHA-256 fingerprints of inputs and source
-  files, the ordered-node hash, package versions, and the protocol. The comparison
-  code refuses to place results side by side when these do not match.
-\item Results are preserved as tracked benchmark snapshots that the runners never
-  overwrite. All runs use one CPU thread and seeded generators, so they reproduce
-  without a GPU.
-\end{itemize}
-The code is organized so that model-independent pieces (sampling, labels, scoring)
-live in a shared package, and each model family keeps its own simulation, training,
-and report in its own folder.
+For Protocol A, learned models receive adoption times censored at the fit
+cutoff, and the simulator receives only the initial seed mask. Protocol B
+censors timestamps at each origin before fitting and again inside the
+rollout. Tests perturb future observations and check that fitted parameters
+and simulated curves stay unchanged. The Protocol A benchmark loader checks
+input hashes, shared sampling and scoring code, selected settings, graph
+metadata, boundaries and the observed curve. We keep the class presentation
+experiments separate so that their restart rules and model inputs remain
+explicit. Protocol C uses complete event logs to construct its graphs and
+labels and has no temporal forecasting interpretation.
 
 \section{Results}
 
@@ -562,34 +554,48 @@ data after hour 72.}
 \end{figure}
 
 Table~\ref{tab:continuation} and Figure~\ref{fig:continuation} summarize Protocol~A.
-We find that LT fits the early window better but forecasts worse.
-LT's fitting RMSE is 35.8
-users against IC's 74.3. Yet LT saturates: with uniform thresholds and few active
-neighbors, most of the sample can never cross its threshold, and the mean curve reaches
-only 632 adopters. 
-We also see that IC has the lowest held-out error.
-Its selected setting, with
-$p=0.03$ and 12-hour steps, grows steadily enough to track the late plateau. It still
-misses the surge and undershoots the final size by 870 users. A better fit to the
-past does not imply a better forecast of a regime change.
+LT fits the early window better than IC (35.8 versus 74.3 users RMSE),
+but the LT forecast levels off near 632 adopters. IC has the lowest
+held-out error and still undershoots the final count by 870. The learned
+GNN finishes just 177 users above the true final size, yet its smooth
+trajectory misses the surge. Its cumulative RMSE is 940.3 users. On
+graph seeds 7 and 21, logistic regression beats the GNN on this measure
+(1,027 versus 1,170 and 1,093 versus 1,151). The ranking of these two
+models thus depends on the sample.
 
-Finally, the GNN model gets the right total for the wrong reasons.
-It ends within 177 users
-of the true final size, but its curve is a smooth ramp that crosses the observed
-surge rather than following it. Its cumulative RMSE (940) is worse than IC's. The
-plain logistic model overshoots by more than 1,800 users. Adding the exposure
-feature makes the logistic model worse, because exposure grows during the
-rollout and compounds the overshoot. Across two additional graph samples (seeds 7 and 21),
-logistic regression beats the GNN on rollout RMSE (1027 vs.\ 1170 and 1093 vs.\ 1151).
-The GNN's single-sample advantage is not robust.
+\paragraph{Timing and user ranking.}
+The test period contains 2,330 adoptions in 256,827 at-risk user-hours
+(0.91\%). Given the observed history at each hour, the GNN has pooled AP
+of 0.58\% and pooled AUC of 0.292. That AUC compares predictions made at
+different times as well as at the same time. Across the 90 hours with
+both positive and negative labels, the mean within-hour AUC is 0.519
+for the GNN, 0.529 for logistic and 0.526 for exposure logistic. The
+models distinguish users only weakly within an hour. The much lower
+pooled AUC reflects the added difficulty of comparing across hours.
 
-We see that one-step ranking is worse than random. Given the true observed state at each
-hour from 72 to 167 (256,827 at-risk user-hours, 2,330 adoptions, prevalence 0.91\%),
-the GNN's AP is 0.58\% and its ROC AUC is 0.29. The logistic models are similar (AUC
-0.28). All three were trained on the pre-announcement period, in which early
-adopters were structurally different from the mass of announcement-day adopters.
-Learned features therefore point the wrong way after the regime change. A closer final
-size does not imply better local prediction.
+\paragraph{Why the presentation favored LT.}
+Only 387 users joined during the 48 fitting hours. The busiest of those
+hours added 23, while the interval $[78,79)$ alone added 335.
+In the presentation experiment, all models restart with the 434
+observed adopters at hour 72. IC and LT select the same parameter
+values as in Table~\ref{tab:continuation}, but restarting changes
+which users can transmit. Over boundaries 73--168, LT now has the
+lowest RMSE (427.1), followed by IC (754.7). The presentation GNN
+and MLP score 1,585.8 and 1,591.4 respectively. Neither predicts
+the surge. This change in ranking illustrates the importance of the
+starting state even with the same scoring interval.
+
+\paragraph{Post-surge neighbor controls.}
+In the presentation's 24-hour forecast from hour 96, the log-count
+MLP has the lowest mean RMSE across nine cases (62.0 users), followed
+by GNN (80.1), recent rate (84.8), shuffled GNN (90.3), IC (325.5)
+and LT (1,422.8). The GNN beats the MLP in two cases and its shuffled
+control in six. Between 47.2\% and 84.2\% of first retweets across
+samples reference accounts outside the sample. Missing connections
+could obscure useful exposure information. In a separate synthetic
+process with known neighbor influence, an additive-rate GNN scores
+10.2 versus 117.2 for its MLP control. This check shows that the
+pipeline can recover a deliberately introduced network signal.
 
 \subsection{Matched-Origin Forecasts}
 
@@ -612,7 +618,7 @@ LT            & 560.7 & 433.8 & 1319.7 & 307.1 & 655.3 \\
 \end{tabular}
 \caption{Protocol B: 12-hour cumulative RMSE (users) at each origin; ``Observed new''
 is the number of adopters in the 12-hour window. The mean is an equal-weight
-average of overlapping windows from one event, not an independent replicate.}
+average across four adjacent windows from one event.}
 \label{tab:matched}
 \end{table}
 
@@ -626,275 +632,217 @@ both select zero training epochs.}
 \label{fig:matched}
 \end{figure*}
 
-Table~\ref{tab:matched} and Figure~\ref{fig:matched} show the 12-hour results. We
-observe four patterns.
+Table~\ref{tab:matched} and Figure~\ref{fig:matched} show the 12-hour results. We compare the errors at each origin and across horizons.
 
 \paragraph{Selected settings.} Validation selected 8 epochs for both neural models at
 $o=72$ and 0 at $o=84$, where the validation block fell inside the spike and every
 trained checkpoint was worse than the base hazard. It selected 64 epochs at $o=96$,
-and 32 (Activity only) or 64 (GNN) at $o=108$. Refitted IC used $p\in\{0.01,0.03\}$
-with 3- or 6-hour steps, and LT used $s\in\{0.4,0.6,1.0\}$. Their RMSE on their
-own 24-hour fitting windows was 37--41 users at $o=72$ but 134--369 at the later
-origins, whose windows contain the spike. A single constant rate cannot follow such
-a window.
+and 32 (Activity only) or 64 (GNN) at $o=108$. IC and LT fit the 24 hours preceding each origin. At hour 72 their
+fitting errors are 41.1 and 37.2 users. At later origins the respective
+ranges are 139.8--368.9 and 134.2--297.5.
 
-\textbf{No model anticipates the surge.} At $o=72$, 1,260 users adopt in the next 12
-hours, but every model forecasts at most 336. The three hazard models predict
-about 100--125, because the recent rate before midnight on 4~July was low. IC and LT
-have the lowest error here only because their restart produces a jump of a few hundred
-users in the first step.
+\paragraph{The initial surge.}
+At hour 72 the next 12 hours bring 1,260 new adopters. LT predicts 336
+and IC predicts 271. The three hazard models predict only 103--124.
+By hour 84 the three-hour rate is high. All five methods then overpredict
+the next 12 hours, when only 589 users join. The two neural models give
+identical forecasts because both select the moving base hazard.
 
-\textbf{After the surge, momentum dominates.} At $o=96$ and $o=108$ the hazard models
-have 12-hour RMSE of 24--41 users, while refitted IC and LT have errors of 270--1,320.
-IC and LT were fit on a 24-hour window that contained the steepest part of the wave, so
-they select aggressive settings ($p=0.03$; $s=1.0$). Restarted from 2,000+ seeds, they
-then add 1,000--2,000 users in a few steps. This is the closed-world assumption at work: the model has
-no way to represent a wave that is ending.
+\paragraph{Post-surge forecasts.}
+At hour 96, IC and LT fit a window containing the peak, select $p=0.03$
+and $s=1.0$ with three-hour steps, and restart with 2,283 adopters. Over
+12 hours they add 1,174 and 2,043 users against an observed 175. The
+Momentum GNN reduces cumulative RMSE to 25.7, compared with 871.2 and
+1,319.7. This is the only origin with at least a tenfold improvement over both
+heuristics. At hour 108, the fitting window $[84,108)$ excludes the peak.
+IC and LT select $p=0.01$ and $s=0.4$, again with three-hour steps.
+Their forecasts of 440 and 486 additions still exceed the observed 147.
 
-\textbf{The graph adds little.} The Momentum GNN and the Activity-only model are within
-a few users of each other at every origin. At $o=84$ both select epoch~0 and are
-identical, so neither learned anything that helped on the validation block. At $o=96$,
-learning cuts the recent-rate error from 39.1 to 23.6 (Activity only) or 25.7 (GNN), a
-real improvement. That improvement comes from the crowd-level features that both models
-share. Neighbor messages do not help on top of it.
-
-\textbf{Rankings depend on the horizon.} At 24 hours the fixed recent-rate control has
-the lowest mean RMSE (508.9 vs.\ 518.3 for Activity only and 524.4 for the GNN). Over a
-longer horizon the learned models over-extend their momentum at $o=96$, predicting 536
-new adopters against an observed 322. At 6 hours the learned models are best at three
-of four origins. A 12-hour win therefore does not imply a 24-hour win.
+\paragraph{Graph features and forecast horizon.}
+The activity-only model matches or improves on the Momentum GNN at
+every 12-hour origin. At hour 96, for example, recent-rate RMSE is
+39.1, compared with 23.6 for activity only and 25.7 for the GNN.
+At six hours, activity only wins or ties at three of four origins.
+At 24 hours the fixed recent-rate control has the lowest mean RMSE
+(508.9 versus 518.3 for activity only and 524.4 for the GNN). From
+hour 96 the learned models forecast 548 and 535 new adopters over
+24 hours respectively, while only 322 join.
 
 \paragraph{Retrospective reconstruction.} When fit on the whole week and given
 observed states at every hour (487,987 user-hours, 2,717 adoptions), both learned
-models track the hourly adoption curve closely. They reproduce the height of the spike
-(about 280 vs.\ 335 adopters per hour) but peak about one hour late, because their
-inputs only describe past hours. The feature set can represent the wave once
-the wave is in the data. The failure at
-$o=72$ is a forecasting problem, not a representation problem.
+models track the hourly adoption curve closely. They peak one hour late at 277 and 283 new adopters, respectively, against an observed peak of 335. The features capture the wave when the models have access to the entire week. This fit gives no evidence that they could predict its onset at hour 72.
 
 \subsection{Cascade-Level Audit Across Datasets}
 
 \begin{table*}[t]
 \centering
 \small
-\begin{tabular}{llcrrrrr}
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{llcrrrrrr}
 \toprule
-Dataset & Model & Fitted & $W_1(\log S)$ [95\% CI] & KS & $\Delta t_{50}$ & Curve $L_1$ & $\rho$ \\
+Dataset & Model & Fitted & Seed only & $W_1(\log S)$ [95\% CI] & KS & $\Delta t_{50}$ & Curve $L_1$ & $\rho$ \\
 \midrule
-Higgs Twitter     & IC & $p=0.007$  & 0.076 [0.073, 0.125] & 0.294 & +0.452 & 0.178 & +0.294 \\
-                  & LT & $\tau=2$   & 0.130 [0.082, 0.184] & 0.243 & +0.452 & 0.203 & +0.347 \\
-Reddit hyperlinks & IC & $p=0.02$   & 0.198 [0.161, 0.252] & 0.391 & +0.500 & 0.238 & +0.119 \\
-                  & LT & $\tau=2$   & 0.211 [0.178, 0.246] & 0.298 & +0.500 & 0.263 & +0.121 \\
-MemeTracker       & IC & $p=0.25$   & 0.197 [0.133, 0.253] & 0.438 & +0.203 & 0.118 & $-0.289$ \\
-                  & LT & $\tau=0.1$ & 0.196 [0.150, 0.279] & 0.264 & +0.203 & 0.107 & $-0.054$ \\
+\inputrows{figures/cascade_rows.tex}
 \bottomrule
 \end{tabular}
-\caption{Protocol C: calibrated IC and LT against reconstructed cascades. $\Delta t_{50}$
-is simulated minus observed median; $\rho$ is the per-seed Spearman correlation between
-simulated and observed cascade size. Lower is better for $W_1$, KS, and curve $L_1$.}
+\caption{Protocol C results from two simulations per observed cascade. Seed only is the share of draws with no additional adopters. We pair each observed size with the mean of its two draws for Spearman $\rho$. Lower $W_1$, KS and curve $L_1$ indicate a closer fit.}
 \label{tab:crossdataset}
 \end{table*}
 
 \begin{figure}[t]
 \centering
 \includegraphics[width=\columnwidth]{figures/crossdataset.pdf}
-\caption{Protocol C: size-distribution error and timing error of calibrated IC and LT
-on each dataset, with 95\% bootstrap intervals over cascades. A positive
-$\Delta t_{50}$ means simulated cascades reach half their size later than real ones.}
+\caption{Size and halfway-time differences in Protocol C, with 95\% paired bootstrap intervals. A negative $\Delta t_{50}$ means the simulated median falls earlier in the normalized lifetime. Seed-only cascades have $t_{50}=0$.}
 \label{fig:crossdataset}
 \end{figure}
 
-Table~\ref{tab:crossdataset} and Figure~\ref{fig:crossdataset} summarize the audit.
-We find that calibrated IC reproduces the Higgs cascade-size law well. With
-$p=0.007$, $W_1(\log S)$ is 0.076 and the simulated median size matches the observed
-median of 4 exactly. However, the fit says little about any particular cascade. The
-per-seed rank correlation is only 0.29 (LT: 0.35), and the log--log $R^2$ between
-simulated and observed size is 0.09 for IC and 0.19 for LT. A heavy-tailed graph with
-almost any percolation-like process produces a heavy-tailed cascade distribution, so
-matching that distribution is weak evidence that the mechanism is right.
+\paragraph{Failure to spread.}
+Table~\ref{tab:crossdataset} and Figure~\ref{fig:crossdataset} include
+every simulation. On Higgs, 306 of 600 IC runs and 249 of 600 LT runs
+stop at the seed. The observed median size is four, compared with one
+for IC and two for LT. LT has lower size-distribution error than IC
+on each dataset. Even for LT, between 41.4\% and 64.8\% of runs fail
+to spread. Omitting those runs would condition the comparison on the
+model having already succeeded in producing a second adopter.
 
-We also see that the LT parameter is weakly identified. Its best $\tau$ is 2 on Higgs and
-Reddit but 0.1 on MemeTracker, which spans almost the whole grid. Because $\tau=2$ sat
-at the edge of the original grid, a later probe extended it to $\tau=20$. The minimum
-stayed at $\tau=2$, and an alternative in which a fraction $\pi$ of users is immune and
-the rest have $U(0,1)$ thresholds fit best at $\pi=0.4$. On Higgs, LT matches the size
-law mostly by making roughly half of the users unreachable.
-
-The robust failure is speed. The observed median $t_{50}$ on Higgs is 0.048: real
-cascades reach half their final size in the first 5\% of their lifetime. Round-based
-simulation puts that point near the middle, so $\Delta t_{50}$ is $+0.45$ for both models,
-with intervals far from zero. Reddit shows the same gap ($+0.50$). On MemeTracker the
-gap is smaller ($+0.20$) and IC's interval crosses zero, but the median gap is positive
-for both models on all three datasets. No choice of $p$ or $\tau$ fixes this, because the shape comes from
-the model class.
+\paragraph{Timing and reach.}
+Both models have a median $t_{50}$ of zero on all three datasets.
+The seed alone accounts for at least half the final size when a cascade has one or two nodes. Reconstructed roots can also share a timestamp
+with their first child. On Higgs, 79 of 300 observed cascades reach
+half size at time zero. The observed median is 0.056 on Higgs,
+zero on Reddit and 0.325 on MemeTracker. The zero median gap on
+Reddit thus hides differences in the full curves. LT has lower curve
+$L_1$ than IC on each dataset. The association between observed and
+mean simulated size is strongest on Higgs ($\rho=0.414$ for IC and
+0.468 for LT) and below 0.19 for both models elsewhere.
 
 \begin{table}[t]
 \centering
 \small
-\setlength{\tabcolsep}{4pt}
-\begin{tabular}{lrrrr}
+\setlength{\tabcolsep}{2.5pt}
+\begin{tabular}{lrrrrr}
 \toprule
-Model & AUC & AP & ECE & Seed $\rho$ \\
+Model & AUC & AP & Brier & ECE & Seed $\rho$ \\
 \midrule
-GNN                  & 0.877 & 0.187 & 0.210 & 0.163 \\
-GNN (Platt)          & 0.877 & 0.187 & 0.004 & 0.163 \\
-LT (MC marginal)     & 0.749 & 0.142 & 0.003 & 0.100 \\
-IC (MC marginal)     & 0.627 & 0.099 & 0.005 & 0.097 \\
-PageRank             & 0.332 & 0.006 & 0.491 & 0.212 \\
-Degree               & 0.326 & 0.006 & 0.491 & 0.094 \\
+\inputrows{figures/node_rows.tex}
 \bottomrule
 \end{tabular}
-\caption{Protocol C on Higgs: node-level adoption prediction on 88 held-out cascades
-(120,854 users, 0.89\% positive) and per-seed rank correlation with observed size.
-Seed-$\rho$ 95\% intervals are about $\pm0.2$ and all overlap.}
+\caption{Higgs test scores on 108,558 non-seed node--cascade pairs in 90 cascades (0.70\% positive). Seed $\rho$ compares predicted reach with observed size on these same 90 cascades. Degree uses in-degree for adoption and out-degree for seed ranking.}
 \label{tab:nodelevel}
 \end{table}
 
-Table~\ref{tab:nodelevel} shows the learned model on Higgs. The seed's 2-hop field
-covers 61.7\% of true adopters on average, and the 583 usable cascades split into 408
-for training, 87 for validation, and 88 for testing. We find that the GNN predicts which
-users adopt far better than the alternatives. Its AUC is 0.877, against 0.749 for LT's
-Monte Carlo marginal and about 0.33 for the structure-only controls. Its raw
-probabilities are overconfident (ECE 0.21) because of the positive weight of 94 in the
-loss. Platt scaling lowers ECE to 0.004 without changing AUC, since a monotone map
-cannot change a ranking. On Reddit the same pipeline reaches AUC 0.917 and AP 0.390 on
-90 test cascades, with 93\% field coverage. We do not report the MemeTracker GNN. Its
-receptive field covers only 6.6\% of adopters, the test set has 9 cascades, and its AUC
-of 0.99 reflects how easy that task becomes rather than the quality of the model.
+\paragraph{Who joins a cascade?}
+On Higgs, the sampled neighborhoods cover 64.6\% of non-seed adopters
+on average before filtering. We retain 596 neighborhoods, split into
+417 training, 89 validation and 90 test cases. Validation selects
+epoch 17. The GNN achieves AUC 0.903 and AP 0.094, compared with
+0.789 and 0.054 for LT (Table~\ref{tab:nodelevel}). With a training
+positive weight of 50, raw probabilities substantially overestimate
+adoption. Platt scaling reduces ECE from 0.126 to 0.001 while preserving
+node rankings. Degree and PageRank use normalized ranks, so their
+scores have no direct probability interpretation.
 
-Skill at predicting adopters does not transfer to predicting reach. Asked which seed
-will produce the larger cascade, the GNN reaches $\rho=0.163$ (95\% CI $[-0.08, 0.37]$)
-against PageRank's 0.212, and at $n=88$ the intervals overlap for every model. A hub is
-a good seed but a poor adopter, which is why the two rankings can disagree. As a
-surrogate for influence maximization, the GNN is 9.6 times faster than greedy Monte
-Carlo but reaches only 43\% of its spread (252 vs.\ 586 users). Picking the six
-highest-degree users matches greedy Monte Carlo (591 users), so neither method earned
-its cost on this scale-free substrate.
+On Reddit, mean coverage is 96.7\%. The GNN achieves AUC 0.926 and
+AP 0.241 over 66,221 non-seed pairs in 90 test cascades.
+MemeTracker coverage is only 3.2\%, below our training threshold.
+Even without the neighborhood cap, a separate check on 400 phrase
+cascades finds that two hops from the first domain reach just 5.3\%
+of later adopters on average (median zero).
 
-Finally, MemeTracker shows that the substrate can be the bottleneck. On 400 cascades,
-the 2-hop hyperlink neighborhood of the first site contains only 4.9\% of the phrase's
-later adopters (median 0\%). Editors likely learn stories from wire services, email, and
-television rather than from links we can observe. The sparse substrate (mean out-degree
-1.0) is consistent with the much larger fitted IC probability (0.25) and with the
-negative per-seed $\rho$ for both models.
+\paragraph{Which seed reaches more users?}
+On the 90 Higgs test cascades, out-degree has the highest point
+estimate of seed rank correlation, 0.526 (95\% bootstrap interval
+0.321--0.698). The raw GNN scores 0.512 (0.303--0.689). The estimates
+are close relative to their uncertainty. Summing calibrated probabilities
+changes the GNN correlation to 0.492 even though individual node ranks
+are unchanged. In the six-seed selection experiment, simulated IC
+spread averages 125 users for the GNN surrogate, 586 for greedy Monte
+Carlo and 591 for the highest-degree seeds. The surrogate reaches about 21\% of the greedy Monte Carlo spread.
 
 \section{Discussion}
 
-%\paragraph{Why IC and LT behave as they do.}
-Both heuristic models encode a strong causal story: every adoption is triggered by a
-followed account, and spread proceeds round by round at a constant rate. The Higgs
-week violates both assumptions. The surge was triggered by an external event, and
-it decayed when attention moved on, not when the network was exhausted. The cascade-level
-audit shows the same problem at a finer scale and on all three datasets: real cascades
-reach half their final size early, while IC and LT simulations reach it near the
-middle. No choice of $p$ or threshold fixes that, because the shape is a property of
-the model class.
-Adding the time-per-step parameter $\Delta$ helps fit, but it rescales the clock
-uniformly and cannot create bursts.
+How much history a model receives can change its ranking even when
+the scoring interval stays fixed. In the hour-24 continuation, LT
+stops growing long before the observed plateau. Restarting the same
+model at hour 72 supplies hundreds of additional seeds. This moves
+its final count much closer to the observed total despite a large
+error during the surge. A final count alone conceals that error.
 
-%\paragraph{Why the learned models mostly learn momentum.}
-The hazard models can represent external arrivals, and the residual design keeps them
-anchored to the observed rate. That is why they win after the surge. But the
-dominant signal in the data is that whatever happened in the last few hours tends to
-continue. On this event, exposure through the sampled follower graph is a weak predictor
-of who adopts next, consistent with the large share of external influence reported by
-\citet{myers2012external} and with temporal features dominating structural ones in
-\citet{cheng2014cascades}. Two caveats apply. Our BFS sample keeps only a small fraction of
-each user's followees, so true exposure is under-measured. Our one-layer mean
-aggregation is also deliberately simple. A richer graph model on the full graph could
-find more signal.
+After the surge, recent population activity is a useful guide to
+short-term growth. The activity-only model matches or outperforms
+the Momentum GNN at 12 hours. The degree-aware MLP in the presentation
+offers a more specific comparison because it keeps degree features
+when removing neighbor messages. Its results also show little consistent
+benefit from those messages. This evidence concerns aggregate counts
+on a sampled network. It leaves open the possibility that more complete
+exposure histories or different architectures would help identify
+individual adopters.
 
-%\paragraph{Why the protocol matters.}
-Under Protocol~A, IC looks like the best model. Under Protocol~B, it is among the worst
-at three of four origins. The GNN looks good on final size and bad on ranking. These
-are not contradictions. They are different questions (long-run continuation, short-run
-forecasting, local ranking), and an honest report has to name the question before
-naming a winner. We built the shared contract, matched origins, and manifests that
-refuse mismatched comparisons so that this distinction is enforced by the code rather
-than left to the reader.
-
-The other two datasets support the same picture from a different angle. Matching the
-cascade-size distribution is easy on all three, and it does not distinguish IC from LT.
-Both learned models in this paper do best when the question is local, either the next
-few hours of a wave or which users inside a seed's neighborhood adopt, and neither beats
-simple structural or momentum baselines when the question is global, such as total
-reach or which seed is best. Where the substrate captures little of the real channel,
-as on MemeTracker, every model that propagates over it is limited no matter how it is
-fit.
+The cascade analysis asks a different question. Its graph model sees
+the seed and the full retrospective substrate. It predicts membership
+within a neighborhood, with no requirement to predict the adoption
+hour. Its AUC therefore cannot be compared directly with Protocol A's
+user-hour AUC.
 
 \section{Limitations}
 
-Based off of the available data and models, we draw modest but significant conclusions.
-\begin{itemize}
-\item One event, one week, and one primary graph sample. The four origins overlap and
-  are not independent replicates. Across graph seeds, the continuation ranking of the
-  GNN and logistic models flips.
-\item The week was inspected before Protocol~B was designed, so the origins and
-  horizons are not a pre-registered evaluation.
-\item BFS sampling is not representative, and first RT is only a proxy for adoption.
-  Mentions, replies, and non-retweeting readers are ignored.
-\item Percentile bands capture simulation noise only. They exclude parameter, sampling,
-  and model uncertainty.
-\item The comparison is asymmetric by design: IC and LT are closed systems, while the
-  learned models allow external arrivals. IC's restart in Protocol~B gives every
-  past adopter fresh attempts.
-\item Protocol C uses different substrates from Protocols A and B (an activity-selected
-  50,000-user Higgs subgraph and time prefixes of Reddit and MemeTracker), so its numbers
-  are not directly comparable with theirs. Only 20\% of Higgs cascades survive
-  projection, and a KS test detects a small but significant change in the size
-  distribution ($D=0.04$, $p=0.004$).
-\item Cascade-level labels cover only the seed's 2-hop field (62\% of adopters on Higgs,
-  93\% on Reddit), the seed-ranking test has 88 cascades, and the influence
-  maximization test uses IC spread as its objective, which favors IC-shaped answers.
-\item MemeTracker parents are inferred from a partially observed link graph, and the
-  Reddit cascades depend on the 48-hour window.
-\end{itemize}
+The Higgs forecasts cover one event. We inspected the week before
+designing the later experiments. Adjacent 12-hour tests share histories,
+and the 24-hour tests overlap. Neither the four origins nor the nine
+graph and training seed combinations constitute independent events.
+Simulation bands condition on the chosen data and fitted parameters.
+
+First retweets omit readers who never reshare a post. Our samples favor
+dense neighborhoods, and an observed retweet target identifies the
+retweeted account without establishing how a user learned the news.
+The neural hazards allow external arrivals while IC and LT require
+an active neighbor. Restarting IC gives past adopters fresh attempts.
+
+In Protocol C, only 20.2\% of the Higgs cascades survive projection
+onto the activity-selected graph. The descriptive KS distance between
+the full and projected size distributions is 0.0405. The samples share
+observations, so we do not use an independent-samples significance test.
+Observed cascades must have at least three nodes. Simulated cascades
+start from those same roots and can fail to spread. This asymmetry
+is intentional for measuring forecast failures from known roots.
+It prevents interpreting the results as an estimate of the frequency
+of failed starts in the original event log.
+
+Reddit's 48-hour reconstruction rule and the byte limits on both
+additional datasets affect which cascades we observe. Reddit's graph
+uses the same hyperlinks as its cascade labels. The split by cascade
+allows users and, on some datasets, roots to recur. Node scores apply
+only within sampled neighborhoods. The influence-maximization objective
+uses IC spread, which favors selections tailored to IC.
 
 \section{Future Work}
 
-Our original proposal included a third model which focused on prompted agents, where each
-node is simulated by a language model with a persona, in the spirit of generative agents
-\citep{park2023generative}. The repository reserves a folder and protocol for this. The
-plan is to start with 20--50 nodes, a short horizon, and synthetic personas (the dataset
-contains no text or profiles), and to log prompts, model versions, and costs. IC, LT, and
-the GNN would be rerun on the same small graph rather than compared against the
-5,000-user results. The cascade-level notebook already contains a prototype that queries
-an agent once for each of 144 decision states (persona, skepticism, exposure count,
-and message framing) and reuses the answers inside the IC simulator. It has only been
-run with a hand-specified stand-in policy, so we do not report its results here.
-Recent work suggests a useful middle ground where \citet{zhao2025amplifying}
-keep an Independent Cascade simulator but drive its repost probabilities with a
-content-aware estimator and use LLMs to rewrite posts for greater spread, which points to
-combining LLM-generated content with an interpretable cascade model rather than replacing
-it. Persona design could also be grounded in social roles rather than chosen ad hoc:
-RAIN~\citep{yang2015rain} jointly learns users' roles, such as opinion leaders and
-structural hole spanners, together with the diffusion process, and shows that the role
-of the user who spreads a message, not just how many such users there are, changes who
-reposts next.
-Other natural next steps are a continuous-time baseline such as a
-Hawkes process~\citep{hawkes1971spectra,zhao2015seismic}, which directly models
-self-excitation and decay; repeated graph samples and additional events for real
-uncertainty estimates; and a hybrid that keeps IC's interpretable structure but draws
-edge probabilities and timing from a learned hazard, similar to learning
-influence and susceptibility embeddings from observed cascades instead of assuming fixed
-edge probabilities~\citep{panagopoulos2020celfie}. Finally, training the cascade-level
-GNN on Higgs and testing it on Reddit would show whether it learned something about
-diffusion or only about one dataset.
+A useful next test would fit models on one event and forecast a different
+event without revising the protocol. A continuous-time Hawkes process
+\citep{hawkes1971spectra,zhao2015seismic} could model self-excitation
+and decay. A hybrid could use learned influence and susceptibility
+\citep{panagopoulos2020celfie} to set edge probabilities while retaining
+an explicit cascade simulator.
+
+The notebook also implements a prototype inspired by generative agents
+\citep{park2023generative}. It uses 144 combinations of persona, skepticism,
+exposure count and message framing. Our run used a hand-specified policy
+on a 220-node graph and made no language-model calls. A future test
+could use language models on 20--50 nodes with identical starting states
+for IC, LT and the GNN. We would log prompts, model versions and costs.
+Content-aware repost estimation~\citep{zhao2025amplifying} and models of
+user roles~\citep{yang2015rain} could inform that design.
 
 \section{Conclusion}
 
-We built a reproducible, leakage-controlled pipeline for comparing classical diffusion
-models with learned hazard models on a real adoption wave. On the Higgs Twitter week,
-IC and LT cannot express an exogenous burst followed by decay. A momentum-aware GNN
-forecasts the post-surge wave far better than they do, but nearly all of its
-advantage comes from crowd-level activity rather than from the graph. Across Higgs,
-Reddit, and MemeTracker, calibrated IC and LT reproduce cascade sizes but not cascade
-speed, and a graph convolutional network predicts who adopts without predicting which
-seed reaches furthest. The most
-transferable lesson is methodological: the winning model depends on whether one asks
-about long-run continuation, short-run forecasting, or local ranking, and comparisons
-are only meaningful when every model receives the same graph, labels, origin, and
-information.
+IC had the lowest error when simulations continued from hour 24.
+LT led when forecasts restarted at hour 72. The surge itself eluded
+every model. Once activity was visible, recent adoption rates explained
+much of the predictive performance over short horizons. Neighbor
+messages offered inconsistent additional gains on these samples.
+LT came closer to the observed cascade-size distributions on all three datasets, yet it frequently failed to spread beyond the seed. A useful comparison must specify the
+starting state, the target, the horizon and the outcomes included in
+the score.
 
 \bibliography{references}
 

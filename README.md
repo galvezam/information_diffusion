@@ -23,9 +23,40 @@ Rebuild from saved results (no training) with
   [gnn.html](experiments/gnn/gnn.html) for an animated event replay, momentum-aware
   forecasts, model comparisons, and downloadable presentation figures. From the
   project root, `open gnn.html` opens the report.
-- **[Prompted agents](experiments/prompted_agents/README.md)** — planned.
-- **[Synthesis](synthesis.html)** — initial heuristic/GNN comparison; prompted
-  agents remain future work.
+- **[Cascade analysis](cs4352_final_project.ipynb)** — includes an exploratory
+  agent experiment with a hand-specified policy. Live calls are disabled by default.
+- **[Synthesis](synthesis.html)** — initial heuristic/GNN comparison.
+
+## Rebuild the final report
+
+The tracked [cascade scores](results.json) supply Tables 5 and 6 and Figure 4.
+The [continuation diagnostics](final_paper/continuation_diagnostics.csv) include
+both pooled and within-hour AUC. The [presentation benchmark](experiments/microscopic/README.md)
+keeps the restart and post-surge results separate from the continuation scores.
+
+To rerun Protocol C from the repository root, use the project kernel. This step
+downloads missing datasets, runs the simulations and training, and replaces the
+notebook outputs and `results.json`. The Reddit and MemeTracker files in `data/`
+must be the 120 MiB and 45 MiB prefixes used in the report.
+
+```sh
+uv sync --locked
+uv run jupyter nbconvert --to notebook --execute --inplace --ExecutePreprocessor.timeout=-1 cs4352_final_project.ipynb
+```
+
+To use the saved results, start here. Install TeX with the `algorithms` package.
+Put `aaai25.sty` and `aaai25.bst` from the [AAAI-25 author kit](https://aaai.org/authorkit25/)
+in the TeX search path or in the local `.cache/report-tex/` directory.
+
+```sh
+uv run python final_paper/make_crossdataset_figure.py
+export TEXINPUTS="$PWD/.cache/report-tex//:" BSTINPUTS="$PWD/.cache/report-tex//:"
+cd final_paper
+pdflatex main.tex
+bibtex main
+pdflatex main.tex
+pdflatex main.tex
+```
 
 ## Run the heuristic experiment
 
@@ -101,7 +132,7 @@ Keep model-specific training, simulation, plots, and reports with their experime
 Reuse `diffusion/` for model-independent functions. Experiments can import another
 family's implementation when they need a control; avoid copying model code.
 
-All curves use the same contract: a sparse source-to-recipient graph, a fixed node
+The aggregate forecasts share a sparse source-to-recipient graph, a fixed node
 ordering, first-RT adoption labels, and simulation counts shaped
 `(runs, hourly_boundaries)`. `diffusion.evaluation.evaluate_curves` scores the
 ensemble mean against observed cumulative counts. The baseline initializes at

@@ -135,10 +135,18 @@ def one_step(model, features, first_hours, hours):
         labels.extend(adopted[risk])
         raw.extend(expit(logits))
         calibrated.extend(p)
+        # Keep the pooled user-hour score separate from ranking users at a fixed time.
+        auc = np.nan
+        if 0 < adopted.sum() < risk.sum():
+            auc = classification_metrics(adopted[risk], p)[0]["roc_auc"]
         hourly.append(dict(model=model.name, hour=hour, at_risk=int(risk.sum()),
-                           observed_new=int(adopted.sum()), expected_new=float(p.sum())))
+                           observed_new=int(adopted.sum()), expected_new=float(p.sum()),
+                           within_hour_auc=auc))
     labels, raw, calibrated = map(np.asarray, (labels, raw, calibrated))
     before, _ = classification_metrics(labels, raw)
     after, pr = classification_metrics(labels, calibrated)
-    after.update(model=model.name, raw_nll=before["nll"], raw_brier=before["brier"])
-    return after, reliability(labels, calibrated), pr, pd.DataFrame(hourly)
+    hourly = pd.DataFrame(hourly)
+    after.update(model=model.name, raw_nll=before["nll"], raw_brier=before["brier"],
+                 mean_within_hour_auc=hourly.within_hour_auc.mean(),
+                 evaluable_hours=int(hourly.within_hour_auc.count()))
+    return after, reliability(labels, calibrated), pr, hourly
